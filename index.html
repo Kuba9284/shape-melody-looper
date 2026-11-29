@@ -83,29 +83,31 @@ function cast(px,py,dx,dy,maxD){let best=null;
  return best}
 function build(){
  /* one constant speed for the whole song: faster only if the notes are so quick that each hop needs more room */
- const gp=hits.map((h,i)=>h.t-(i?hits[i-1].t:0)).sort((a,b)=>a-b),g25=gp[Math.floor(gp.length*.25)]||.3;V=clamp(55/g25,340,1100);zm=1.05*clamp(Math.sqrt(340/V),.6,1);
+ const gp=hits.map((h,i)=>h.t-(i?hits[i-1].t:0)).sort((a,b)=>a-b),g25=gp[Math.floor(gp.length*.25)]||.3;V=clamp(120/g25,340,2400);zm=1.05*clamp(Math.sqrt(340/V),.42,1);
  const r=mulberry(7);pts=[{t:0,x:0,y:0}];walls=[];contacts=[];WG=new Map();PG=new Map();CK=new Set();const vis=new Set();let nx=0,ny=0;gadd(PG,0,0,0,0,[0,0]);
  hits.forEach(h=>{
   const p=pts[pts.length-1],maxD=Math.min(V*(h.t-p.t),520);
   const rc=contacts.slice(-12);let ex=0,ey=0;if(rc.length){ex=p.x-rc.reduce((a,c)=>a+c.cx,0)/rc.length;ey=p.y-rc.reduce((a,c)=>a+c.cy,0)/rc.length}
   const na=(nx||ny)?Math.atan2(ny,nx):0,cone=(nx||ny)?2.7:6.2832,ou=Math.hypot(ex,ey)||1;let pk=null;
-  const cands=Array.from({length:260},()=>{const an=na+(r()-.5)*cone;return{an,s:(Math.cos(an)*ex+Math.sin(an)*ey)/ou+r()*1.2}}).sort((u,v)=>v.s-u.s);
+  const LA=Math.max(320,maxD+60); /* look ahead: prefer directions with lots of open space so it never boxes itself in */
+  const cands=Array.from({length:200},()=>{const an=na+(r()-.5)*cone,dx=Math.cos(an),dy=Math.sin(an),cf=cast(p.x,p.y,dx,dy,LA),fr=cf?cf.t:LA;
+   return{an,fr,s:(dx*ex+dy*ey)/ou+1.4*fr/LA+r()*.6}}).sort((u,v)=>v.s-u.s);
   for(let pass=0;pass<2&&!pk;pass++)for(let a=0;a<cands.length&&!pk;a++){const an=cands[a].an,dx=Math.cos(an),dy=Math.sin(an);
-   if(pass===0&&cast(p.x,p.y,dx,dy,maxD+1))continue; /* pass 0: clear flights only. pass 1: may fly over walls it already lit (touched walls stay lit but aren't solid, so it can never get trapped) */
-   const D=Math.max(12,maxD*(a<60?.85+.15*r():.3+.7*r())),x=p.x+dx*D,y=p.y+dy*D,hz=Math.abs(dx)>Math.abs(dy),sg=Math.sign(hz?dx:dy)||1;let w=null;
-   for(let b=0;b<10&&!w;b++){const k=clamp(maxD/300,.3,.9)*(1-b*.075),tw=Math.max(14,(40+r()*110)*k),sp=Math.max(22,(70+r()*190)*k),off=(r()-.5)*sp*.6;
-    const c2=hz?{x:sg>0?x+H:x-H-tw,y:y-sp/2+off,w:tw,h:sp}:{x:x-sp/2+off,y:sg>0?y+H:y-H-tw,w:sp,h:tw};if(wallOK(c2,1))w=c2}
-   if(!w)continue;addWall(w,h.t);pk={t:D,dx,dy,axis:hz?0:1,wi:walls.length-1}}
+   if(pass===0&&cands[a].fr<26)continue; /* pass 0: only flights that cross no wall (a blocked direction just hops less far). pass 1 is a last resort that almost never runs */
+   const lim=pass===0?cands[a].fr-14:1e9,D0=maxD*(a<60?.85+.15*r():.3+.7*r()),hz=Math.abs(dx)>Math.abs(dy),sg=Math.sign(hz?dx:dy)||1;
+   for(const df of[1,.65,.4]){if(pk)break;const D=Math.max(12,Math.min(lim,D0*df)),x=p.x+dx*D,y=p.y+dy*D;let w=null;
+    for(let b=0;b<10&&!w;b++){const k=clamp(D/200,.3,.8)*(1-b*.075),tw=Math.max(14,(30+r()*70)*k),sp=Math.max(22,(40+r()*110)*k),off=(r()-.5)*sp*.6;
+     const c2=hz?{x:sg>0?x+H:x-H-tw,y:y-sp/2+off,w:tw,h:sp}:{x:x-sp/2+off,y:sg>0?y+H:y-H-tw,w:sp,h:tw};if(wallOK(c2,1))w=c2}
+    if(w){addWall(w,h.t);pk={t:D,dx,dy,axis:hz?0:1,wi:walls.length-1,g:pass}}}}
   if(!pk){const dx=Math.cos(na),dy=Math.sin(na),D=Math.max(12,Math.min(maxD,40)),x=p.x+dx*D,y=p.y+dy*D,hz=Math.abs(dx)>Math.abs(dy),sg=Math.sign(hz?dx:dy)||1,tw=18,sp=36;
-   const w=hz?{x:sg>0?x+H:x-H-tw,y:y-sp/2,w:tw,h:sp}:{x:x-sp/2,y:sg>0?y+H:y-H-tw,w:sp,h:tw};w.f=1;addWall(w,h.t);pk={t:D,dx,dy,axis:hz?0:1,wi:walls.length-1}}
+   const w=hz?{x:sg>0?x+H:x-H-tw,y:y-sp/2,w:tw,h:sp}:{x:x-sp/2,y:sg>0?y+H:y-H-tw,w:sp,h:tw};w.f=1;addWall(w,h.t);pk={t:D,dx,dy,axis:hz?0:1,wi:walls.length-1,g:2}}
   const x=p.x+pk.dx*pk.t,y=p.y+pk.dy*pk.t,ax=pk.axis===0,sg=ax?(pk.dx>0?-1:1):(pk.dy>0?-1:1),cx=ax?sg:0,cy=ax?0:sg;
   if(pk.wi>=0){vis.add(pk.wi);if(walls[pk.wi].t===Infinity)walls[pk.wi].t=h.t}
   const td=Math.max(p.t,h.t-pk.t/V);if(td>p.t+.002)pts.push({t:td,x:p.x,y:p.y}); /* wait at the wall, then fly at constant speed */
-  pts.push({t:h.t,x,y});contacts.push({cx:x-cx*H,cy:y-cy*H,nx:cx,ny:cy,hue:pk.wi>=0?walls[pk.wi].hue:h.hue,wi:pk.wi});nx=cx;ny=cy;
+  pts.push({t:h.t,x,y});contacts.push({cx:x-cx*H,cy:y-cy*H,nx:cx,ny:cy,hue:pk.wi>=0?walls[pk.wi].hue:h.hue,wi:pk.wi,g:pk.g});nx=cx;ny=cy;
   const L=Math.hypot(x-p.x,y-p.y),m=Math.ceil(L/6)||1;for(let q=0;q<=m;q++){const px=p.x+(x-p.x)*q/m,py=p.y+(y-p.y)*q/m;gadd(PG,px,py,px,py,[px,py])}});
  const e=pts[pts.length-1];pts.push({t:T,x:e.x,y:e.y});
- let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;pts.forEach(q=>{x0=Math.min(x0,q.x);x1=Math.max(x1,q.x);y0=Math.min(y0,q.y);y1=Math.max(y1,q.y)});
- ensure((x0+x1)/2,(y0+y1)/2,Math.max(x1-x0,y1-y0)/2+500); /* untouched decoration, added last so it never blocks the path */
+ pts.forEach(q=>ensure(q.x,q.y,420)); /* untouched decoration, only near the path and added last so it never blocks it */
  reset(true)}
 function reset(hard){parts=[];idx=0;lastT=0;pulse=0;if(hard)cam={x:0,y:0,z:1}}
 function posAt(t){let j=0,lo=0,hi=pts.length-2;while(lo<=hi){const m=(lo+hi)>>1;if(pts[m].t<=t){j=m;lo=m+1}else hi=m-1}
