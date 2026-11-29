@@ -63,43 +63,57 @@ function pick(sens){
 
 /* ---------- scene built from onsets ---------- */
 const H=11,gauss=()=>(Math.random()+Math.random()+Math.random()-1.5)*1.6;
-const CS=96,CH=360,key=(i,j)=>i*100003+j;let WG,CK,contacts=[];
+let V=340,zm=1.05;const CS=96,CH=360,key=(i,j)=>i*100003+j;let WG,PG,CK,contacts=[];
 function gadd(m,x0,y0,x1,y1,v){for(let i=Math.floor(x0/CS);i<=Math.floor(x1/CS);i++)for(let j=Math.floor(y0/CS);j<=Math.floor(y1/CS);j++){const k=key(i,j);let a=m.get(k);if(!a)m.set(k,a=[]);a.push(v)}}
 function gany(m,x0,y0,x1,y1,f){for(let i=Math.floor(x0/CS);i<=Math.floor(x1/CS);i++)for(let j=Math.floor(y0/CS);j<=Math.floor(y1/CS);j++){const a=m.get(key(i,j));if(a)for(const v of a)if(f(v))return true}return false}
-function wallOK(w){const e=30;if(w.x-60<0&&w.x+w.w+60>0&&w.y-60<0&&w.y+w.h+60>0)return false;
- return!gany(WG,w.x-e,w.y-e,w.x+w.w+e,w.y+w.h+e,wi=>{const o=walls[wi];return o.x<w.x+w.w+e&&o.x+o.w>w.x-e&&o.y<w.y+w.h+e&&o.y+o.h>w.y-e})}
+/* a wall may not touch other walls or sit on a path the square already flew */
+function wallOK(w,e=30){if(w.x-60<0&&w.x+w.w+60>0&&w.y-60<0&&w.y+w.h+60>0)return false;
+ return!gany(WG,w.x-e,w.y-e,w.x+w.w+e,w.y+w.h+e,wi=>{const o=walls[wi];return o.x<w.x+w.w+e&&o.x+o.w>w.x-e&&o.y<w.y+w.h+e&&o.y+o.h>w.y-e})
+  &&!gany(PG,w.x-H,w.y-H,w.x+w.w+H,w.y+w.h+H,q=>q[0]>w.x-H&&q[0]<w.x+w.w+H&&q[1]>w.y-H&&q[1]<w.y+w.h+H)}
+function addWall(w,t){w.hue=Math.round(walls.length*137.508)%360;w.t=t;walls.push(w);gadd(WG,w.x,w.y,w.x+w.w,w.y+w.h,walls.length-1)}
 function ensure(x,y,rad){for(let i=Math.floor((x-rad)/CH);i<=Math.floor((x+rad)/CH);i++)for(let j=Math.floor((y-rad)/CH);j<=Math.floor((y+rad)/CH);j++){
  const k=key(i,j);if(CK.has(k))continue;CK.add(k);const r=mulberry(((i*73856093)^(j*19349663))>>>0);
- for(let a=0;a<9;a++){const w={w:36+r()*124,h:36+r()*124,x:i*CH+r()*CH,y:j*CH+r()*CH};if(wallOK(w)){walls.push(w);gadd(WG,w.x,w.y,w.x+w.w,w.y+w.h,walls.length-1)}}}}
+ for(let a=0;a<9;a++){const w={w:30+r()*80,h:30+r()*80,x:i*CH+r()*CH,y:j*CH+r()*CH};if(wallOK(w))addWall(w,Infinity)}}}
 /* fly from (px,py) along (dx,dy) until the square's edge touches a wall */
 function cast(px,py,dx,dy,maxD){let best=null;
  gany(WG,Math.min(px,px+dx*maxD)-H,Math.min(py,py+dy*maxD)-H,Math.max(px,px+dx*maxD)+H,Math.max(py,py+dy*maxD)+H,wi=>{const w=walls[wi],X0=w.x-H,X1=w.x+w.w+H,Y0=w.y-H,Y1=w.y+w.h+H;let a0=-1e9,a1=1e9,b0=-1e9,b1=1e9;
   if(Math.abs(dx)<1e-9){if(px<=X0||px>=X1)return false}else{a0=(X0-px)/dx;a1=(X1-px)/dx;if(a0>a1)[a0,a1]=[a1,a0]}
   if(Math.abs(dy)<1e-9){if(py<=Y0||py>=Y1)return false}else{b0=(Y0-py)/dy;b1=(Y1-py)/dy;if(b0>b1)[b0,b1]=[b1,b0]}
-  const te=Math.max(a0,b0);if(te>Math.min(a1,b1)||te<=1e-4||te>maxD)return false;if(!best||te<best.t)best={t:te,axis:a0>b0?0:1};return false});
+  const te=Math.max(a0,b0);if(te>Math.min(a1,b1)||te<=1e-4||te>maxD)return false;if(!best||te<best.t)best={t:te,axis:a0>b0?0:1,wi};return false});
  return best}
 function build(){
- const r=mulberry(7);pts=[{t:0,x:0,y:0}];walls=[];contacts=[];WG=new Map();CK=new Set();let nx=0,ny=0;
- hits.forEach((h,i)=>{h.hue=(55+i*24)%360;
-  const p=pts[pts.length-1],dt=Math.max(.05,h.t-p.t),lo=clamp(dt*100,35,220),hi=clamp(dt*450,150,480);ensure(p.x,p.y,hi+60);
-  let pk=null,near=null;
-  for(let a=0;a<40&&!pk;a++){const an=r()*6.2832,dx=Math.cos(an),dy=Math.sin(an);if((nx||ny)&&dx*nx+dy*ny<.2)continue;
-   const c=cast(p.x,p.y,dx,dy,hi);if(!c)continue;c.dx=dx;c.dy=dy;if(c.t>=lo)pk=c;else if(!near||c.t>near.t)near=c}
-  pk=pk||near;
-  if(!pk){ensure(p.x,p.y,1000);for(let a=0;a<48&&!pk;a++){const an=a/48*6.2832,dx=Math.cos(an),dy=Math.sin(an);if((nx||ny)&&dx*nx+dy*ny<.2)continue;
-   const c=cast(p.x,p.y,dx,dy,1000);if(c&&c.t>=20){c.dx=dx;c.dy=dy;pk=c}}}
-  if(!pk)pk={t:30,axis:0,dx:-1,dy:0};
+ /* one constant speed for the whole song: faster only if the notes are so quick that each hop needs more room */
+ const gp=hits.map((h,i)=>h.t-(i?hits[i-1].t:0)).sort((a,b)=>a-b),g25=gp[Math.floor(gp.length*.25)]||.3;V=clamp(55/g25,340,1100);zm=1.05*clamp(Math.sqrt(340/V),.6,1);
+ const r=mulberry(7);pts=[{t:0,x:0,y:0}];walls=[];contacts=[];WG=new Map();PG=new Map();CK=new Set();const vis=new Set();let nx=0,ny=0;gadd(PG,0,0,0,0,[0,0]);
+ hits.forEach(h=>{
+  const p=pts[pts.length-1],maxD=Math.min(V*(h.t-p.t),520);
+  const rc=contacts.slice(-12);let ex=0,ey=0;if(rc.length){ex=p.x-rc.reduce((a,c)=>a+c.cx,0)/rc.length;ey=p.y-rc.reduce((a,c)=>a+c.cy,0)/rc.length}
+  const na=(nx||ny)?Math.atan2(ny,nx):0,cone=(nx||ny)?2.7:6.2832,ou=Math.hypot(ex,ey)||1;let pk=null;
+  const cands=Array.from({length:260},()=>{const an=na+(r()-.5)*cone;return{an,s:(Math.cos(an)*ex+Math.sin(an)*ey)/ou+r()*1.2}}).sort((u,v)=>v.s-u.s);
+  for(let pass=0;pass<2&&!pk;pass++)for(let a=0;a<cands.length&&!pk;a++){const an=cands[a].an,dx=Math.cos(an),dy=Math.sin(an);
+   if(pass===0&&cast(p.x,p.y,dx,dy,maxD+1))continue; /* pass 0: clear flights only. pass 1: may fly over walls it already lit (touched walls stay lit but aren't solid, so it can never get trapped) */
+   const D=Math.max(12,maxD*(a<60?.85+.15*r():.3+.7*r())),x=p.x+dx*D,y=p.y+dy*D,hz=Math.abs(dx)>Math.abs(dy),sg=Math.sign(hz?dx:dy)||1;let w=null;
+   for(let b=0;b<10&&!w;b++){const k=clamp(maxD/300,.3,.9)*(1-b*.075),tw=Math.max(14,(40+r()*110)*k),sp=Math.max(22,(70+r()*190)*k),off=(r()-.5)*sp*.6;
+    const c2=hz?{x:sg>0?x+H:x-H-tw,y:y-sp/2+off,w:tw,h:sp}:{x:x-sp/2+off,y:sg>0?y+H:y-H-tw,w:sp,h:tw};if(wallOK(c2,1))w=c2}
+   if(!w)continue;addWall(w,h.t);pk={t:D,dx,dy,axis:hz?0:1,wi:walls.length-1}}
+  if(!pk){const dx=Math.cos(na),dy=Math.sin(na),D=Math.max(12,Math.min(maxD,40)),x=p.x+dx*D,y=p.y+dy*D,hz=Math.abs(dx)>Math.abs(dy),sg=Math.sign(hz?dx:dy)||1,tw=18,sp=36;
+   const w=hz?{x:sg>0?x+H:x-H-tw,y:y-sp/2,w:tw,h:sp}:{x:x-sp/2,y:sg>0?y+H:y-H-tw,w:sp,h:tw};w.f=1;addWall(w,h.t);pk={t:D,dx,dy,axis:hz?0:1,wi:walls.length-1}}
   const x=p.x+pk.dx*pk.t,y=p.y+pk.dy*pk.t,ax=pk.axis===0,sg=ax?(pk.dx>0?-1:1):(pk.dy>0?-1:1),cx=ax?sg:0,cy=ax?0:sg;
-  pts.push({t:h.t,x,y});contacts.push({cx:x-cx*H,cy:y-cy*H,nx:cx,ny:cy,hue:h.hue});nx=cx;ny=cy});
- const e=pts[pts.length-1];pts.push({t:T,x:e.x,y:e.y});ensure(e.x,e.y,600);
- dens=hits.map(h=>hits.filter(o=>Math.abs(o.t-h.t)<.8).length);reset(true)}
+  if(pk.wi>=0){vis.add(pk.wi);if(walls[pk.wi].t===Infinity)walls[pk.wi].t=h.t}
+  const td=Math.max(p.t,h.t-pk.t/V);if(td>p.t+.002)pts.push({t:td,x:p.x,y:p.y}); /* wait at the wall, then fly at constant speed */
+  pts.push({t:h.t,x,y});contacts.push({cx:x-cx*H,cy:y-cy*H,nx:cx,ny:cy,hue:pk.wi>=0?walls[pk.wi].hue:h.hue,wi:pk.wi});nx=cx;ny=cy;
+  const L=Math.hypot(x-p.x,y-p.y),m=Math.ceil(L/6)||1;for(let q=0;q<=m;q++){const px=p.x+(x-p.x)*q/m,py=p.y+(y-p.y)*q/m;gadd(PG,px,py,px,py,[px,py])}});
+ const e=pts[pts.length-1];pts.push({t:T,x:e.x,y:e.y});
+ let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;pts.forEach(q=>{x0=Math.min(x0,q.x);x1=Math.max(x1,q.x);y0=Math.min(y0,q.y);y1=Math.max(y1,q.y)});
+ ensure((x0+x1)/2,(y0+y1)/2,Math.max(x1-x0,y1-y0)/2+500); /* untouched decoration, added last so it never blocks the path */
+ reset(true)}
 function reset(hard){parts=[];idx=0;lastT=0;pulse=0;if(hard)cam={x:0,y:0,z:1}}
 function posAt(t){let j=0,lo=0,hi=pts.length-2;while(lo<=hi){const m=(lo+hi)>>1;if(pts[m].t<=t){j=m;lo=m+1}else hi=m-1}
  const a=pts[j],b=pts[j+1],u=clamp((t-a.t)/Math.max(1e-3,b.t-a.t),0,1);return{x:a.x+(b.x-a.x)*u,y:a.y+(b.y-a.y)*u}}
-function fire(i){const w=contacts[i],n=140+Math.random()*120|0;
+function fire(i){const w=contacts[i],n=90+Math.random()*90|0;
  for(let k=0;k<n;k++){const sp=40+Math.random()*90;
   parts.push({x:w.cx+w.nx*4+gauss()*9,y:w.cy+w.ny*4+gauss()*9,vx:w.nx*sp+gauss()*28,vy:w.ny*sp+gauss()*28,s:2.5+Math.random()*2.5,age:0,life:1.6+Math.random()*1.4,hue:w.hue+(Math.random()-.5)*10})}
- if(parts.length>6000)parts.splice(0,parts.length-6000);pulse=1;flashHue=w.hue}
+ if(parts.length>4500)parts.splice(0,parts.length-4500);pulse=1;flashHue=w.hue}
 
 /* ---------- playback ---------- */
 function play(){if(src){src.onended=null;try{src.stop()}catch(e){}}
@@ -133,23 +147,31 @@ function frame(now){
  if(ready){
   const t=getT();if(t<lastT-.2)reset(true);lastT=t;
   while(idx<hits.length&&hits[idx].t<=t){fire(idx);idx++}
-  const p=posAt(t),k=1-Math.exp(-6*dt),kz=1-Math.exp(-2*dt);
+  const p=posAt(t),k=1-Math.exp(-8*dt);
   cam.x+=(p.x-cam.x)*k;cam.y+=(p.y-cam.y)*k;
-  const di=Math.max(0,idx-1),tz=clamp(1.4-.07*(dens[di]||2),.7,1.4);cam.z+=(tz-cam.z)*kz;
+  cam.z=zm;
   const s=Math.min(W,Hh)/520*cam.z,X=x=>Math.round((x-cam.x)*s+W/2),Y=y=>Math.round((y-cam.y)*s+Hh/2);
-  g.fillStyle='#0a4dff';
-  for(let i=0;i<walls.length;i++){const w=walls[i],x0=X(w.x),y0=Y(w.y),x1=X(w.x+w.w),y1=Y(w.y+w.h);
-   if(x1<0||y1<0||x0>W||y0>Hh)continue;g.fillRect(x0,y0,x1-x0,y1-y0)}
-  g.globalAlpha=1;
+  const vw=[];for(let i=0;i<walls.length;i++){const w=walls[i],x0=X(w.x),y0=Y(w.y),x1=X(w.x+w.w),y1=Y(w.y+w.h);
+   if(x1<-40||y1<-40||x0>W+40||y0>Hh+40)continue;vw.push(w,x0,y0,x1-x0,y1-y0)}
+  g.globalCompositeOperation='lighter';
+  for(let i=0;i<vw.length;i+=5){const w=vw[i],lit=t>=w.t,fl=lit?Math.exp(-5*(t-w.t)):0;g.fillStyle=`hsl(${w.hue},100%,50%)`;
+   for(let k=3;k>=1;k--){g.globalAlpha=(lit?.07:.035)+fl*.06;const e=k*6*s;g.fillRect(vw[i+1]-e,vw[i+2]-e,vw[i+3]+2*e,vw[i+4]+2*e)}}
+  g.globalCompositeOperation='source-over';
+  for(let i=0;i<vw.length;i+=5){const w=vw[i],x0=vw[i+1],y0=vw[i+2],ww=vw[i+3],hh=vw[i+4],lit=t>=w.t,fl=lit?Math.exp(-5*(t-w.t)):0;
+   g.globalAlpha=1;g.fillStyle=`hsl(${w.hue},100%,${lit?50+fl*30:34}%)`;g.fillRect(x0,y0,ww,hh);
+   g.strokeStyle=`hsl(${w.hue},100%,${lit?80:62}%)`;g.lineWidth=Math.max(1,1.5*s);g.strokeRect(x0+.5,y0+.5,ww-1,hh-1)}
   for(let i=parts.length-1;i>=0;i--){const q=parts[i];q.age+=dt;if(q.age>=q.life){parts[i]=parts[parts.length-1];parts.pop();continue}
-   const d=Math.exp(-3*dt);q.vx*=d;q.vy*=d;q.x+=q.vx*dt;q.y+=q.vy*dt;
-   const a=Math.pow(1-q.age/q.life,.8),l=50+16*Math.max(0,1-q.age*5),sz=Math.max(1,Math.round(q.s*s));
-   g.fillStyle=`hsla(${q.hue},100%,${l}%,${a})`;g.fillRect(X(q.x),Y(q.y),sz,sz)}
+   const d=Math.exp(-3*dt);q.vx*=d;q.vy*=d;q.x+=q.vx*dt;q.y+=q.vy*dt;q.a=Math.pow(1-q.age/q.life,.8);q.z=Math.max(1,Math.round(q.s*s))}
+  g.globalCompositeOperation='lighter';
+  for(const q of parts){g.globalAlpha=q.a*.13;g.fillStyle=`hsl(${q.hue},100%,55%)`;g.fillRect(X(q.x)-q.z,Y(q.y)-q.z,q.z*3,q.z*3)}
+  g.globalCompositeOperation='source-over';
+  for(const q of parts){g.globalAlpha=q.a;g.fillStyle=`hsl(${q.hue},100%,${50+16*Math.max(0,1-q.age*5)}%)`;g.fillRect(X(q.x),Y(q.y),q.z,q.z)}
+  g.globalAlpha=1;
   g.globalCompositeOperation='source-over';pulse*=Math.exp(-7*dt);
   const sq=22*s,cx=W/2+(p.x-cam.x)*s,cy=Hh/2+(p.y-cam.y)*s;
-  g.save();g.shadowColor=`hsl(${pulse>.05?flashHue:50},100%,60%)`;g.shadowBlur=6+pulse*34;g.strokeStyle='#ffe53b';g.lineWidth=Math.max(1.5,s*(1.2+pulse*4));
+  g.save();g.shadowColor=`hsl(${pulse>.05?flashHue:50},100%,60%)`;g.shadowBlur=16+pulse*44;g.strokeStyle='#ffe53b';g.lineWidth=Math.max(1.5,s*(1.2+pulse*4));
   if(pulse>.05){g.fillStyle=`rgba(255,240,150,${pulse*.6})`;g.fillRect(cx-sq/2,cy-sq/2,sq,sq)}
-  g.strokeRect(cx-sq/2,cy-sq/2,sq,sq);g.restore();
+  g.strokeRect(cx-sq/2,cy-sq/2,sq,sq);g.strokeRect(cx-sq/2,cy-sq/2,sq,sq);g.restore();
   const fa=Math.max(clamp(1-t/.15,0,1),clamp(1-(T-t)/.15,0,1));if(fa>0){g.fillStyle=`rgba(0,0,0,${fa})`;g.fillRect(0,0,W,Hh)}}
  requestAnimationFrame(frame)}
 requestAnimationFrame(frame);
