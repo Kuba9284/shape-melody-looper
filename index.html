@@ -23,7 +23,7 @@ input[type=file]{display:none}
 </style></head><body>
 <canvas id="c"></canvas>
 <div id="drop"><label><input id="file" type="file" accept=".mp3,.wav,audio/mpeg,audio/wav,audio/x-wav"><b>Drop an .mp3 or .wav</b><span>or tap to choose a file</span><div id="msg"></div></label></div>
-<div id="bar"><input id="sens" type="range" min="0" max="1" step=".01" value=".5" aria-label="Sensitivity"><button id="pp" aria-label="Play or pause">❚❚</button><label class="btn" aria-label="Choose another song">＋<input id="file2" type="file" accept=".mp3,.wav,audio/mpeg,audio/wav,audio/x-wav">New song</label></div>
+<div id="bar"><input id="sens" type="range" min="0" max="1" step=".01" value=".5" aria-label="Sensitivity"><button id="pp" aria-label="Play or pause">❚❚</button><label class="btn" aria-label="Choose another song">＋<input id="file2" type="file" accept=".mp3,.wav,audio/mpeg,audio/wav,audio/x-wav"></label></div>
 <script>
 const $=id=>document.getElementById(id),cv=$('c'),g=cv.getContext('2d');
 let AC,buf,src,t0=0,T=0,hits=[],walls=[],pts=[],dens=[],parts=[],idx=0,lastT=0,paused=false,ready=false;
@@ -55,91 +55,3 @@ function pick(sens){
  const n=F.length,d=.55-.5*sens,w=10,pre=new Float64Array(n+1);for(let i=0;i<n;i++)pre[i+1]=pre[i]+F[i];
  const out=[];let lt=-1;
  for(let i=3;i<n-4;i++){const v=F[i];if(v<=0)continue;let mx=true;for(let j=-3;j<=3;j++)if(F[i+j]>v){mx=false;break}if(!mx)continue;
-  const a=Math.max(0,i-w),z=Math.min(n,i+w+1),mean=(pre[z]-pre[a])/(z-a);if(v<mean+d)continue;
-  const t=(i*HOP+N/2)/SR-.02;if(t-lt<.07||t<.05||t>T-.2)continue;lt=t;
-  const f=PF[i+2]||PF[i]||220,pc=((12*Math.log2(f/261.63))%12+12)%12;
-  out.push({t,f,hue:Math.round(pc/12*360),pn:clamp(Math.log2(f/110)/4,0,1)})}
- return out}
-
-/* ---------- scene built from onsets ---------- */
-const H=11,gauss=()=>(Math.random()+Math.random()+Math.random()-1.5)*1.6;
-function legClear(ax,ay,bx,by){const x0=Math.min(ax,bx)-H,x1=Math.max(ax,bx)+H,y0=Math.min(ay,by)-H,y1=Math.max(ay,by)+H,m=Math.ceil(Math.hypot(bx-ax,by-ay)/6)||1;
- for(let i=Math.max(0,walls.length-120);i<walls.length;i++){const w=walls[i];if(w.x>x1||w.x+w.w<x0||w.y>y1||w.y+w.h<y0)continue;
-  for(let q=0;q<=m;q++){const x=ax+(bx-ax)*q/m,y=ay+(by-ay)*q/m;if(x>w.x-H+1&&x<w.x+w.w+H-1&&y>w.y-H+1&&y<w.y+w.h+H-1)return false}}return true}
-function crosses(w,n){const ins=(x,y)=>x>w.x-H&&x<w.x+w.w+H&&y>w.y-H&&y<w.y+w.h+H;if(ins(0,0))return true;
- for(let j=Math.max(0,n-80);j<n;j++){const a=pts[j],b=pts[j+1],m=Math.ceil(Math.hypot(b.x-a.x,b.y-a.y)/6)||1;
-  for(let q=0;q<=m;q++)if(ins(a.x+(b.x-a.x)*q/m,a.y+(b.y-a.y)*q/m))return true}return false}
-function build(){
- const r=mulberry(7);pts=[{t:0,x:0,y:0}];walls=[];let nx=0,ny=0;
- hits.forEach((h,i)=>{h.hue=(55+i*24)%360;
-  const p=pts[pts.length-1],dist=clamp(Math.max(.05,h.t-p.t)*300,30,360);let dx=1,dy=0,x=p.x+dist,y=p.y;
-  for(let a=0;a<30;a++){const an=r()*6.2832,cx=Math.cos(an),cy=Math.sin(an);if((nx||ny)&&cx*nx+cy*ny<.2)continue;
-   dx=cx;dy=cy;x=p.x+dx*dist;y=p.y+dy*dist;if(legClear(p.x,p.y,x,y))break}
-  pts.push({t:h.t,x,y});const hz=Math.abs(dx)>Math.abs(dy),sg=Math.sign(hz?dx:dy)||1;let w;
-  for(let a=0;a<10;a++){const k=a<6?1:.5,tw=(80+r()*180)*k,sp=(140+r()*260)*k,off=(r()-.5)*sp*.6;
-   w=hz?{x:sg>0?x+H:x-H-tw,y:y-sp/2+off,w:tw,h:sp}:{x:x-sp/2+off,y:sg>0?y+H:y-H-tw,w:sp,h:tw};
-   if(!crosses(w,pts.length-2))break}
-  w.hue=h.hue;w.cx=hz?x+sg*H:x;w.cy=hz?y:y+sg*H;w.nx=hz?-sg:0;w.ny=hz?0:-sg;w.t=h.t;walls.push(w);nx=w.nx;ny=w.ny});
- const e=pts[pts.length-1];pts.push({t:T,x:e.x,y:e.y});
- dens=hits.map(h=>hits.filter(o=>Math.abs(o.t-h.t)<.8).length);reset(true)}
-function reset(hard){parts=[];idx=0;lastT=0;pulse=0;if(hard)cam={x:0,y:0,z:1}}
-function posAt(t){let j=0,lo=0,hi=pts.length-2;while(lo<=hi){const m=(lo+hi)>>1;if(pts[m].t<=t){j=m;lo=m+1}else hi=m-1}
- const a=pts[j],b=pts[j+1],u=clamp((t-a.t)/Math.max(1e-3,b.t-a.t),0,1);return{x:a.x+(b.x-a.x)*u,y:a.y+(b.y-a.y)*u}}
-function fire(i){const w=walls[i],n=140+Math.random()*120|0;
- for(let k=0;k<n;k++){const sp=40+Math.random()*90;
-  parts.push({x:w.cx+w.nx*4+gauss()*9,y:w.cy+w.ny*4+gauss()*9,vx:w.nx*sp+gauss()*28,vy:w.ny*sp+gauss()*28,s:2.5+Math.random()*2.5,age:0,life:1.6+Math.random()*1.4,hue:w.hue+(Math.random()-.5)*10})}
- if(parts.length>6000)parts.splice(0,parts.length-6000);pulse=1;flashHue=w.hue}
-
-/* ---------- playback ---------- */
-function play(){if(src){src.onended=null;try{src.stop()}catch(e){}}
- src=AC.createBufferSource();src.buffer=buf;src.loop=true;src.connect(AC.destination);t0=AC.currentTime;src.start();paused=false;$('pp').textContent='❚❚'}
-const getT=()=>T?((AC.currentTime-t0)%T+T)%T:0;
-function togglePause(){if(!ready)return;paused=!paused;paused?AC.suspend():AC.resume();$('pp').textContent=paused?'▶':'❚❚'}
-
-async function load(file){
- if(!file)return;const msg=$('msg');msg.textContent='Decoding…';
- try{AC=AC||new (window.AudioContext||window.webkitAudioContext)();await AC.resume();
-  buf=await AC.decodeAudioData(await file.arrayBuffer());T=buf.duration;
-  msg.textContent='Finding the notes…';await new Promise(r=>setTimeout(r,30));
-  analyze(buf);hits=pick(+$('sens').value);
-  if(hits.length<2){msg.textContent='Couldn’t find enough notes. Try another file.';return}
-  ready=true;build();play();$('drop').classList.add('hide');$('bar').classList.add('on');msg.textContent=''
- }catch(e){msg.textContent='Couldn’t read that file. Try an .mp3 or .wav.';console.error(e)}}
-$('file').onchange=e=>load(e.target.files[0]);$('file2').onchange=e=>load(e.target.files[0]);
-$('sens').oninput=()=>{if(!F)return;hits=pick(+$('sens').value);build()};
-$('pp').onclick=togglePause;cv.onclick=togglePause;
-addEventListener('dragover',e=>{e.preventDefault();$('drop').classList.add('over')});
-addEventListener('dragleave',()=>$('drop').classList.remove('over'));
-addEventListener('drop',e=>{e.preventDefault();$('drop').classList.remove('over');load(e.dataTransfer.files[0])});
-
-/* ---------- render ---------- */
-let last=performance.now();
-function frame(now){
- let dt=Math.min(.05,(now-last)/1000);last=now;if(paused)dt=0;
- const dpr=devicePixelRatio||1,W=cv.clientWidth,Hh=cv.clientHeight;
- if(cv.width!==W*dpr||cv.height!==Hh*dpr){cv.width=W*dpr;cv.height=Hh*dpr}
- g.setTransform(dpr,0,0,dpr,0,0);g.globalCompositeOperation='source-over';g.fillStyle='#000';g.fillRect(0,0,W,Hh);
- if(ready){
-  const t=getT();if(t<lastT-.2)reset(true);lastT=t;
-  while(idx<hits.length&&hits[idx].t<=t){fire(idx);idx++}
-  const p=posAt(t),k=1-Math.exp(-6*dt),kz=1-Math.exp(-2*dt);
-  cam.x+=(p.x-cam.x)*k;cam.y+=(p.y-cam.y)*k;
-  const di=Math.max(0,idx-1),tz=clamp(1.4-.07*(dens[di]||2),.7,1.4);cam.z+=(tz-cam.z)*kz;
-  const s=Math.min(W,Hh)/520*cam.z,X=x=>Math.round((x-cam.x)*s+W/2),Y=y=>Math.round((y-cam.y)*s+Hh/2);
-  g.fillStyle='#0a4dff';
-  for(let i=0;i<walls.length;i++){const w=walls[i],x0=X(w.x),y0=Y(w.y),x1=X(w.x+w.w),y1=Y(w.y+w.h);
-   if(x1<0||y1<0||x0>W||y0>Hh)continue;g.fillRect(x0,y0,x1-x0,y1-y0)}
-  g.globalAlpha=1;g.globalCompositeOperation='lighter';
-  for(let i=parts.length-1;i>=0;i--){const q=parts[i];q.age+=dt;if(q.age>=q.life){parts[i]=parts[parts.length-1];parts.pop();continue}
-   const d=Math.exp(-3*dt);q.vx*=d;q.vy*=d;q.x+=q.vx*dt;q.y+=q.vy*dt;
-   const a=Math.pow(1-q.age/q.life,.8),l=55+25*Math.max(0,1-q.age*4),sz=Math.max(1,Math.round(q.s*s));
-   g.fillStyle=`hsla(${q.hue},100%,${l}%,${a})`;g.fillRect(X(q.x),Y(q.y),sz,sz)}
-  g.globalCompositeOperation='source-over';pulse*=Math.exp(-7*dt);
-  const sq=22*s,cx=W/2+(p.x-cam.x)*s,cy=Hh/2+(p.y-cam.y)*s;
-  g.save();g.shadowColor=`hsl(${pulse>.05?flashHue:50},100%,60%)`;g.shadowBlur=6+pulse*34;g.strokeStyle='#ffe53b';g.lineWidth=Math.max(1.5,s*(1.2+pulse*4));
-  if(pulse>.05){g.fillStyle=`rgba(255,240,150,${pulse*.6})`;g.fillRect(cx-sq/2,cy-sq/2,sq,sq)}
-  g.strokeRect(cx-sq/2,cy-sq/2,sq,sq);g.restore();
-  const fa=Math.max(clamp(1-t/.15,0,1),clamp(1-(T-t)/.15,0,1));if(fa>0){g.fillStyle=`rgba(0,0,0,${fa})`;g.fillRect(0,0,W,Hh)}}
- requestAnimationFrame(frame)}
-requestAnimationFrame(frame);
-</script></body></html>
