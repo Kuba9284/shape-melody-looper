@@ -9,21 +9,21 @@
 <canvas id="game"></canvas>
 <div class="hud"><div class="top"><div><div class="brand">SHAPE / MELODY</div><div class="track" id="trackName">WAITING FOR AUDIO</div></div><div class="right"><button class="glass" id="helpBtn">HOW IT WORKS</button><button class="glass" id="fullBtn">⛶ FULLSCREEN</button></div></div>
 <div class="bottom"><div class="readout"><span id="state">READY</span> · ENERGY <b id="energy">0%</b><br><span id="clock">00:00 / 00:00</span></div><div class="controls"><button id="restart">↺</button><button class="primary" id="play" disabled>▶ PLAY</button><button id="upload">＋ AUDIO</button></div></div></div>
-<div id="help">One shape travels through a scrolling obstacle course. The camera follows it, so the world moves around the shape. Its forward speed stays constant; it follows a steady, repeating left-right path and makes a clear impact effect whenever it hits an obstacle. Music changes only the glow and particle effects, never movement speed.</div>
+<div id="help">One shape follows a smooth, repeating left-right route at a constant forward speed. The camera is locked to the shape, so the course scrolls around it. Bright objects are deliberately placed directly on its route: it will visibly hit each one, creating a burst and expanding ring. Music changes only glow and particles—not movement speed or direction.</div>
 <input id="file" type="file" accept=".mp3,.wav,audio/mpeg,audio/wav">
-<div class="gate" id="gate"><div class="gate-card"><div class="mark">◆</div><h1>ENTER THE MELODY</h1><p>Choose an MP3 or WAV. Follow one shape as it travels through a scrolling course and hits the obstacles.</p><button class="choose" id="choose">CHOOSE AUDIO FILE</button><div class="formats">MP3 · WAV · LOCAL PLAYBACK · FULL SCREEN</div></div></div>
+<div class="gate" id="gate"><div class="gate-card"><div class="mark">◆</div><h1>ENTER THE MELODY</h1><p>Choose an MP3 or WAV. Follow one shape as it moves left and right through a scrolling course, hitting objects along the way.</p><button class="choose" id="choose">CHOOSE AUDIO FILE</button><div class="formats">MP3 · WAV · LOCAL PLAYBACK · FULL SCREEN</div></div></div>
 <script>
 (()=>{
 const $=id=>document.getElementById(id),canvas=$('game'),ctx=canvas.getContext('2d');
-let W=0,H=0,dpr=1,audioCtx,analyser,source,data,audio=new Audio(),fileUrl=null,playing=false,raf=0,last=0,energy=0,bass=0,clock=0,worldY=0,worldX=0,camX=0,camY=0,impact=0,lastHit=-9999;
+let W=0,H=0,dpr=1,audioCtx,analyser,source,data,audio=new Audio(),fileUrl=null,playing=false,raf=0,last=0,energy=0,worldY=0,worldX=0,camX=0,camY=0,impact=0,clock=0;
 audio.loop=true;audio.preload='metadata';
 const obstacles=[],particles=[],rings=[],TAU=Math.PI*2;
 const player={r:15,angle:0,trail:[]};
 const rand=(a,b)=>a+Math.random()*(b-a);
-function pathX(y){return 0.5*W+Math.sin(y*.0025)*W*.24+Math.sin(y*.00085)*W*.1;}
+function pathX(y){return W*.5+Math.sin(y*.0042)*W*.31;}
 function resize(){dpr=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;canvas.width=W*dpr;canvas.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);if(!obstacles.length)buildCourse();}
-function buildCourse(){obstacles.length=0;for(let i=1;i<100;i++){let y=i*260+120;let px=pathX(y);let side=i%2===0?-1:1;let width=rand(48,86),height=rand(34,54);let x=px+side*rand(5,35)-width/2;obstacles.push({x,y,w:width,h:height,hit:false});}}
-function reset(){worldY=0;worldX=pathX(0);camX=worldX-W/2;camY=worldY-H*.52;player.trail.length=0;particles.length=0;rings.length=0;impact=0;obstacles.forEach(o=>o.hit=false);}
+function buildCourse(){obstacles.length=0;for(let i=1;i<180;i++){let y=i*250+110;let r=24;obstacles.push({x:pathX(y),y,r,hit:false,kind:i%3});}}
+function reset(){worldY=0;worldX=pathX(0);camX=worldX-W/2;camY=worldY-H*.52;player.trail.length=0;particles.length=0;rings.length=0;impact=0;clock=0;obstacles.forEach(o=>o.hit=false);}
 function load(f){if(!f||!(/\.(mp3|wav)$/i.test(f.name)))return;if(fileUrl)URL.revokeObjectURL(fileUrl);fileUrl=URL.createObjectURL(f);audio.src=fileUrl;audio.load();$('trackName').textContent=f.name.toUpperCase();$('gate').classList.add('hidden');$('play').disabled=false;$('state').textContent='TRACK LOADED';$('play').textContent='▶ PLAY';playing=false;cancelAnimationFrame(raf);reset();draw();}
 $('file').onchange=e=>load(e.target.files[0]);$('choose').onclick=()=>$('file').click();$('upload').onclick=()=>$('file').click();
 async function setup(){if(!audioCtx){audioCtx=new(window.AudioContext||window.webkitAudioContext)();analyser=audioCtx.createAnalyser();analyser.fftSize=1024;analyser.smoothingTimeConstant=.82;data=new Uint8Array(analyser.frequencyBinCount);source=audioCtx.createMediaElementSource(audio);source.connect(analyser);analyser.connect(audioCtx.destination);}if(audioCtx.state==='suspended')await audioCtx.resume();}
@@ -33,33 +33,28 @@ $('fullBtn').onclick=async()=>{try{if(!document.fullscreenElement)await document
 $('helpBtn').onclick=()=>$('help').classList.toggle('show');
 audio.addEventListener('timeupdate',()=>{$('clock').textContent=fmt(audio.currentTime)+' / '+fmt(audio.duration||0)});
 function fmt(t){return isFinite(t)?String(Math.floor(t/60)).padStart(2,'0')+':'+String(Math.floor(t%60)).padStart(2,'0'):'00:00'}
-function analyse(){if(!analyser)return;analyser.getByteFrequencyData(data);let sum=0,low=0;for(let i=0;i<data.length;i++){let v=data[i]/255;sum+=v;if(i<data.length*.1)low+=v;}energy=sum/data.length;bass=low/(data.length*.1);$('energy').textContent=Math.round(energy*100)+'%';}
-function burst(x,y,n=18){for(let i=0;i<n;i++){let a=rand(0,TAU),v=rand(1.3,4.8);particles.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,life:1,size:rand(1.5,3.8)});}rings.push({x,y,r:5,life:1});}
+function analyse(){if(!analyser)return;analyser.getByteFrequencyData(data);let sum=0;for(let i=0;i<data.length;i++)sum+=data[i]/255;energy=sum/data.length;$('energy').textContent=Math.round(energy*100)+'%';}
+function burst(x,y,n=24){for(let i=0;i<n;i++){let a=rand(0,TAU),v=rand(1.5,5);particles.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,life:1,size:rand(1.5,4)});}rings.push({x,y,r:5,life:1});}
 function update(dt){
- // Fixed forward pace. Music never changes position, velocity or timing.
- worldY+=2.35*dt;
- let desiredX=pathX(worldY);
- worldX+=(desiredX-worldX)*Math.min(1,.035*dt);
- // Obstacles are deliberately arranged across the path so impacts are frequent and visible.
- let sx=worldX,sy=worldY;
- for(const o of obstacles){if(o.hit)continue;let cx=Math.max(o.x,Math.min(sx,o.x+o.w)),cy=Math.max(o.y,Math.min(sy,o.y+o.h)),dx=sx-cx,dy=sy-cy;if(dx*dx+dy*dy<player.r*player.r){o.hit=true;impact=1;lastHit=worldY;burst(W/2,H*.52,24);}}
- camX+=(worldX-W/2-camX)*Math.min(1,.12*dt);camY+=(worldY-H*.52-camY)*Math.min(1,.12*dt);
+ // Fixed forward pace and a smooth left-right wave. Audio never changes the motion.
+ worldY+=2.6*dt;worldX=pathX(worldY);clock+=dt;
+ // Camera is directly locked to the player, with no easing lag.
+ camX=worldX-W/2;camY=worldY-H*.52;
+ for(const o of obstacles){if(o.hit)continue;let dx=worldX-o.x,dy=worldY-o.y;if(dx*dx+dy*dy<Math.pow(player.r+o.r,2)){o.hit=true;impact=1;burst(W/2,H*.52,34);}}
  player.angle+=.018*dt;player.trail.push({x:W/2,y:H*.52});if(player.trail.length>18)player.trail.shift();
  particles.forEach(p=>{p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=Math.pow(.985,dt);p.vy*=Math.pow(.985,dt);p.life-=.026*dt;});for(let i=particles.length-1;i>=0;i--)if(particles[i].life<=0)particles.splice(i,1);
  rings.forEach(r=>{r.r+=3*dt;r.life-=.035*dt;});for(let i=rings.length-1;i>=0;i--)if(rings[i].life<=0)rings.splice(i,1);impact*=Math.pow(.88,dt);
 }
 function draw(){
- ctx.fillStyle=playing?'rgba(2,3,10,.25)':'#03040a';ctx.fillRect(0,0,W,H);
- // Camera transform: the course scrolls in both axes while the player stays in view.
+ ctx.fillStyle=playing?'rgba(2,3,10,.24)':'#03040a';ctx.fillRect(0,0,W,H);
  ctx.save();ctx.translate(-camX,-camY);
  for(let i=0;i<80;i++){let wx=(i*173)%Math.max(W,1),wy=(i*211+Math.floor(camY/190)*190);ctx.fillStyle='rgba(120,160,255,.25)';ctx.fillRect(wx,wy,2,2);}
- obstacles.forEach(o=>{if(o.y<camY-100||o.y>camY+H+100)return;ctx.save();ctx.shadowColor='#075dff';ctx.shadowBlur=15+energy*25;ctx.fillStyle=o.hit?'#15306b':'#0757e8';ctx.strokeStyle=o.hit?'#5278ba':'#66a5ff';ctx.lineWidth=2;ctx.fillRect(o.x,o.y,o.w,o.h);ctx.strokeRect(o.x,o.y,o.w,o.h);ctx.restore();});
+ obstacles.forEach(o=>{if(o.y<camY-100||o.y>camY+H+100)return;ctx.save();ctx.translate(o.x,o.y);ctx.rotate(Math.PI/4);ctx.shadowColor=o.hit?'#eaff58':'#087bff';ctx.shadowBlur=18+energy*25;ctx.fillStyle=o.hit?'#eaff58':'#0861ed';ctx.strokeStyle=o.hit?'#fffbb0':'#8cc6ff';ctx.lineWidth=2;ctx.fillRect(-o.r,-o.r,o.r*2,o.r*2);ctx.strokeRect(-o.r,-o.r,o.r*2,o.r*2);ctx.restore();});
  ctx.restore();
- // Shape and impact effects are drawn in screen coordinates to keep the player framed.
  player.trail.forEach((p,i)=>{ctx.globalAlpha=i/player.trail.length*.22;ctx.fillStyle='#eaff58';ctx.beginPath();ctx.arc(p.x,p.y,3,0,TAU);ctx.fill();});ctx.globalAlpha=1;
- rings.forEach(r=>{ctx.globalAlpha=r.life;ctx.strokeStyle='#eaff58';ctx.lineWidth=2;ctx.beginPath();ctx.arc(r.x,r.y,r.r,0,TAU);ctx.stroke();});ctx.globalAlpha=1;
+ rings.forEach(r=>{ctx.globalAlpha=r.life;ctx.strokeStyle='#eaff58';ctx.lineWidth=2.5;ctx.beginPath();ctx.arc(r.x,r.y,r.r,0,TAU);ctx.stroke();});ctx.globalAlpha=1;
  particles.forEach(p=>{ctx.globalAlpha=p.life;ctx.fillStyle='#eaff58';ctx.shadowColor='#eaff58';ctx.shadowBlur=12;ctx.beginPath();ctx.arc(p.x,p.y,p.size*p.life,0,TAU);ctx.fill();});ctx.globalAlpha=1;ctx.shadowBlur=0;
- ctx.save();ctx.translate(W/2,H*.52);ctx.rotate(player.angle);let s=player.r+impact*3+energy*2;ctx.shadowColor='#f4ff4e';ctx.shadowBlur=22+energy*35+impact*24;ctx.fillStyle='#fffda0';ctx.strokeStyle='#eaff43';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(0,-s);ctx.lineTo(s,s);ctx.lineTo(-s,s);ctx.closePath();ctx.fill();ctx.stroke();ctx.restore();ctx.shadowBlur=0;
+ ctx.save();ctx.translate(W/2,H*.52);ctx.rotate(player.angle);let s=player.r+impact*4;ctx.shadowColor='#f4ff4e';ctx.shadowBlur=24+energy*35+impact*30;ctx.fillStyle='#fffda0';ctx.strokeStyle='#eaff43';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(0,-s);ctx.lineTo(s,s);ctx.lineTo(-s,s);ctx.closePath();ctx.fill();ctx.stroke();ctx.restore();ctx.shadowBlur=0;
 }
 function animate(now=performance.now()){if(!playing)return;let dt=Math.min(2.5,(now-last)/16.67||1);last=now;analyse();update(dt);draw();raf=requestAnimationFrame(animate);}
 resize();reset();draw();
