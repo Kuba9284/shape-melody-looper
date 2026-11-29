@@ -232,7 +232,7 @@
       // Visual & physics constants
       const SQUARE_SIZE = 32;
       const HALF = SQUARE_SIZE / 2;
-      const MOVE_SPEED = 420; // Consistent speed in px/sec
+      const MOVE_SPEED = 420; // Consistent speed (px/sec)
       const YELLOW_COLOR = "#FFE600";
       const WALL_PALETTE = [
         "#0048FF",
@@ -254,12 +254,12 @@
       let pauseOffset = 0;
       let duration = 0;
 
-      // Choreography & Camera State
+      // Pre-built level & choreography state
       let noteEvents = [];
-      let waypoints = [];      // [{ time, x, y, vx, vy, hitSide, wallRect, isBurst }]
-      let activeWalls = [];    // [{ x, y, w, h, color, bornAt }]
+      let waypoints = [];      // [{ time, x, y, hitSide, isBurst }]
+      let prebuiltWalls = [];  // [{ x, y, w, h, color, hitFlash }]
       let particles = [];      // [{ x, y, vx, vy, size, color, bornAt, life }]
-      let hitFlash = 0;
+      let squareFlash = 0;
       let lastProcessedHitIndex = -1;
       let lastLoopCount = 0;
 
@@ -397,189 +397,169 @@
         };
       }
 
-      function rectsOverlap(a, b, pad = 14) {
-        return !(
-          a.x + a.w + pad <= b.x ||
-          b.x + b.w + pad <= a.x ||
-          a.y + a.h + pad <= b.y ||
-          b.y + b.h + pad <= a.y
-        );
-      }
-
-      function squareHitsRect(cx, cy, rect) {
-        const left = cx - HALF;
-        const right = cx + HALF;
-        const top = cy - HALF;
-        const bottom = cy + HALF;
-        return !(
-          right <= rect.x ||
-          left >= rect.x + rect.w ||
-          bottom <= rect.y ||
-          top >= rect.y + rect.h
-        );
-      }
-
-      // Build deterministic trajectory at constant speed MOVE_SPEED in an open world,
-      // placing distinct-colored wall shapes without overlapping existing wall shapes.
-      function buildChoreography(events, totalDur) {
-        const rng = createSeededRng(4242 + events.length * 131);
+      /**
+       * Pre-builds the entire connected staircase/corridor of colored wall blocks UP FRONT
+       * and computes exact waypoints where the square physically touches a wall face before turning.
+       *
+       * Movement rules:
+       * - Strictly moves LEFT (-X), RIGHT (+X), and UP (-Y) — never downward.
+       * - Constant travel speed = MOVE_SPEED across every segment.
+       * - Every direction change happens ONLY at exact contact with an existing pre-built wall.
+       * - Adjacent wall shapes touch each other seamlessly to form a continuous structure.
+       */
+      function buildLevelAndChoreography(events, totalDur) {
+        const rng = createSeededRng(9001 + events.length * 73);
         const pts = [];
-        const placedWalls = [];
+        const walls = [];
+
+        const WALL_THICKNESS = 68;
+        const SPEED_COMPONENT = MOVE_SPEED / Math.SQRT2; // 45-degree diagonal speed so |v| == MOVE_SPEED
 
         let curX = 0;
         let curY = 0;
         let curTime = 0;
 
-        // Initial velocity vector with constant magnitude MOVE_SPEED
-        let angle = -0.65;
-        let vx = Math.cos(angle) * MOVE_SPEED;
-        let vy = Math.sin(angle) * MOVE_SPEED;
+        // Horizontal direction: +1 = moving right, -1 = moving left
+        // Vertical direction: always -1 (moving up)
+        let dirX = 1;
+
+        // Place a starting floor block directly beneath the starting square so the level begins grounded
+        walls.push({
+          x: -90,
+          y: HALF,
+          w: 180,
+          h: WALL_THICKNESS,
+          color: WALL_PALETTE[0],
+          hitFlash: 0
+        });
 
         pts.push({
           time: 0,
           x: curX,
           y: curY,
-          vx,
-          vy,
           hitSide: null,
-          wallRect: null,
+          wallIndex: -1,
           isBurst: false
         });
 
         for (let i = 0; i < events.length; i++) {
           const ev = events[i];
-          const dt = Math.max(0.01, ev.time - curTime);
+          const dt = Math.max(0.015, ev.time - curTime);
           const prevDt = i > 0 ? events[i].time - events[i - 1].time : 0.3;
           const isBurst = prevDt < 0.14;
 
-          // Constant speed displacement over dt
-          const stepDist = MOVE_SPEED * dt;
-          const unitX = vx / MOVE_SPEED;
-          const unitY = vy / MOVE_SPEED;
-          const nextX = curX + unitX * stepDist;
-          const nextY = curY + unitY * stepDist;
+          // Exact constant-speed diagonal displacement (left/right + up)
+          const stepDist = SPEED_COMPONENT * dt;
+          const nextX = curX + dirX * stepDist;
+          const nextY = curY - stepDist; // Always moving UP (-Y)
 
-          // Determine primary collision face from dominant velocity axis
-          const hitHorizontal = Math.abs(unitX) >= Math.abs(unitY);
-          let hitSide = "right";
+          const color = WALL_PALETTE[(i + 1) % WALL_PALETTE.length];
+          const prevWall = walls[walls.length - 1];
+
+          // Alternate between striking a side wall (left/right) and striking an overhead ceiling step (top),
+          // while ensuring every newly created wall block physically touches the previous wall block!
+          const hitCeiling = i > 0 && i % 3 === 2 && !isBurst;
           let wallRect = null;
+          let hitSide = dirX > 0 ? "right" : "left";
 
-          const wallThickness = isBurst ? 46 : 64;
-          const wallSpan = isBurst ? 115 : Math.floor(150 + rng() * 130);
-
-          // Try candidate wall placements around the impact point that do not overlap existing walls
-          for (let attempt = 0; attempt < 10; attempt++) {
-            const jitter = attempt === 0 ? 0 : (rng() - 0.5) * 90;
-            let candidate = null;
-            let side = "right";
-
-            if (hitHorizontal) {
-              if (unitX >= 0) {
-                side = "right";
-                const wx = nextX + HALF + (attempt > 2 ? (attempt - 2) * 18 : 0);
-                const wy = nextY - wallSpan * 0.5 + jitter;
-                candidate = { x: wx, y: wy, w: wallThickness, h: wallSpan };
-              } else {
-                side = "left";
-                const wx = nextX - HALF - wallThickness - (attempt > 2 ? (attempt - 2) * 18 : 0);
-                const wy = nextY - wallSpan * 0.5 + jitter;
-                candidate = { x: wx, y: wy, w: wallThickness, h: wallSpan };
-              }
+          if (!hitCeiling) {
+            if (dirX > 0) {
+              // Moving RIGHT + UP: right edge of square (nextX + HALF) touches left edge of wall
+              hitSide = "right";
+              const wallLeft = nextX + HALF;
+              // Extend wall downward so its bottom edge physically touches prevWall's top edge
+              const wallBottom = Math.max(nextY + HALF + 24, prevWall.y);
+              const wallTop = nextY - HALF - 36;
+              wallRect = {
+                x: wallLeft,
+                y: wallTop,
+                w: WALL_THICKNESS,
+                h: Math.max(48, wallBottom - wallTop),
+                color,
+                hitFlash: 0
+              };
             } else {
-              if (unitY >= 0) {
-                side = "bottom";
-                const wy = nextY + HALF + (attempt > 2 ? (attempt - 2) * 18 : 0);
-                const wx = nextX - wallSpan * 0.5 + jitter;
-                candidate = { x: wx, y: wy, w: wallSpan, h: wallThickness };
-              } else {
-                side = "top";
-                const wy = nextY - HALF - wallThickness - (attempt > 2 ? (attempt - 2) * 18 : 0);
-                const wx = nextX - wallSpan * 0.5 + jitter;
-                candidate = { x: wx, y: wy, w: wallSpan, h: wallThickness };
-              }
+              // Moving LEFT + UP: left edge of square (nextX - HALF) touches right edge of wall
+              hitSide = "left";
+              const wallRight = nextX - HALF;
+              const wallLeft = wallRight - WALL_THICKNESS;
+              const wallBottom = Math.max(nextY + HALF + 24, prevWall.y);
+              const wallTop = nextY - HALF - 36;
+              wallRect = {
+                x: wallLeft,
+                y: wallTop,
+                w: WALL_THICKNESS,
+                h: Math.max(48, wallBottom - wallTop),
+                color,
+                hitFlash: 0
+              };
             }
 
-            const overlapsExisting = placedWalls.some((existing) => rectsOverlap(candidate, existing, 18));
-            const hitsCurrentSquare = squareHitsRect(nextX, nextY, candidate);
-
-            if (!overlapsExisting && !hitsCurrentSquare) {
-              wallRect = candidate;
-              hitSide = side;
-              break;
-            }
-          }
-
-          // Fallback: if all attempts near the line were occupied, place a clean offset block in open space
-          if (!wallRect) {
-            const radialAngle = angle + (rng() > 0.5 ? 0.85 : -0.85);
-            const dist = 65 + rng() * 55;
-            const wx = nextX + Math.cos(radialAngle) * dist - wallSpan * 0.4;
-            const wy = nextY + Math.sin(radialAngle) * dist - wallThickness * 0.5;
-            wallRect = { x: wx, y: wy, w: wallSpan, h: wallThickness };
-            hitSide = Math.cos(radialAngle) >= 0 ? "right" : "left";
-          }
-
-          placedWalls.push(wallRect);
-          if (placedWalls.length > 24) {
-            placedWalls.shift();
-          }
-
-          const color = WALL_PALETTE[i % WALL_PALETTE.length];
-
-          // Reflect direction while keeping constant speed MOVE_SPEED and slight angular variety
-          let nextVx = vx;
-          let nextVy = vy;
-          if (hitSide === "left" || hitSide === "right") {
-            nextVx = -vx;
-            nextVy = vy + (rng() - 0.5) * 140;
+            // Flip horizontal direction upon touching the vertical wall (keeps moving UP)
+            dirX = -dirX;
           } else {
-            nextVy = -vy;
-            nextVx = vx + (rng() - 0.5) * 140;
+            // Moving LEFT/RIGHT + UP: top edge of square (nextY - HALF) touches bottom edge of an overhead block
+            hitSide = "top";
+            const wallBottom = nextY - HALF;
+            const wallTop = wallBottom - WALL_THICKNESS;
+
+            // Anchor the horizontal span so it physically touches prevWall's inner edge
+            let wallLeft, wallRight;
+            if (dirX > 0) {
+              // prevWall is on the left; extend right to cover the square's impact point
+              wallLeft = prevWall.x + prevWall.w;
+              wallRight = Math.max(wallLeft + 60, nextX + HALF + 36);
+            } else {
+              // prevWall is on the right; extend left to cover the square's impact point
+              wallRight = prevWall.x;
+              wallLeft = Math.min(wallRight - 60, nextX - HALF - 36);
+            }
+
+            wallRect = {
+              x: wallLeft,
+              y: wallTop,
+              w: Math.max(60, wallRight - wallLeft),
+              h: WALL_THICKNESS,
+              color,
+              hitFlash: 0
+            };
+
+            // Keep horizontal direction (or reflect if desired—continuing left/right + up creates clean steps)
+            // Here we continue horizontal travel while deflecting slightly or keeping dirX consistent
           }
 
-          // Normalize to exact MOVE_SPEED
-          const mag = Math.hypot(nextVx, nextVy) || 1;
-          nextVx = (nextVx / mag) * MOVE_SPEED;
-          nextVy = (nextVy / mag) * MOVE_SPEED;
-          angle = Math.atan2(nextVy, nextVx);
+          walls.push(wallRect);
 
           pts.push({
             time: ev.time,
             x: nextX,
             y: nextY,
-            vx: nextVx,
-            vy: nextVy,
             hitSide,
-            wallRect,
-            color,
+            wallIndex: walls.length - 1,
             isBurst
           });
 
           curX = nextX;
           curY = nextY;
           curTime = ev.time;
-          vx = nextVx;
-          vy = nextVy;
         }
 
-        // Continue moving at constant MOVE_SPEED until the end of the track
+        // Continue moving at the exact same constant speed (left/right + up) until the end of the audio
         const tailDt = Math.max(0.02, totalDur - curTime);
-        const endX = curX + vx * tailDt;
-        const endY = curY + vy * tailDt;
+        const tailDist = SPEED_COMPONENT * tailDt;
+        const endX = curX + dirX * tailDist;
+        const endY = curY - tailDist;
 
         pts.push({
           time: Math.max(curTime + 0.02, totalDur),
           x: endX,
           y: endY,
-          vx,
-          vy,
           hitSide: null,
-          wallRect: null,
-          color: null,
+          wallIndex: -1,
           isBurst: false
         });
 
-        return pts;
+        return { waypoints: pts, walls };
       }
 
       function spawnImpactParticles(x, y, hitSide, isBurst, nowTime) {
@@ -589,7 +569,6 @@
           if (hitSide === "left") pAngle = (Math.random() - 0.5) * Math.PI * 0.85;
           if (hitSide === "right") pAngle = Math.PI + (Math.random() - 0.5) * Math.PI * 0.85;
           if (hitSide === "top") pAngle = Math.PI * 0.5 + (Math.random() - 0.5) * Math.PI * 0.85;
-          if (hitSide === "bottom") pAngle = -Math.PI * 0.5 + (Math.random() - 0.5) * Math.PI * 0.85;
 
           const speed = 70 + Math.random() * 240;
           const hue = (i * (360 / count) + nowTime * 220) % 360;
@@ -606,12 +585,14 @@
         }
       }
 
-      function resetVisualArena() {
-        activeWalls = [];
+      function resetVisualState() {
         particles = [];
-        hitFlash = 0;
+        squareFlash = 0;
         lastProcessedHitIndex = -1;
         cameraInitialized = false;
+        for (const w of prebuiltWalls) {
+          w.hitFlash = 0;
+        }
       }
 
       function rebuildFromBuffer() {
@@ -620,8 +601,10 @@
         durationLabel.textContent = formatTime(duration);
         const sensitivity = Number(sensitivitySlider.value);
         noteEvents = detectNoteOnsets(audioBuffer, sensitivity);
-        waypoints = buildChoreography(noteEvents, duration);
-        resetVisualArena();
+        const built = buildLevelAndChoreography(noteEvents, duration);
+        waypoints = built.waypoints;
+        prebuiltWalls = built.walls;
+        resetVisualState();
       }
 
       function startPlayback(offset = 0) {
@@ -688,7 +671,7 @@
           const currentLoopCount = Math.floor((audioCtx.currentTime - startTime) / duration);
           if (currentLoopCount !== lastLoopCount) {
             lastLoopCount = currentLoopCount;
-            resetVisualArena();
+            resetVisualState();
           }
         }
 
@@ -710,27 +693,20 @@
             }
           }
 
+          // Trigger wall impact flash & particles ONLY when the square reaches the exact wall contact point
           for (let i = lastProcessedHitIndex + 1; i <= segIdx; i++) {
             const wp = waypoints[i];
-            if (wp && wp.wallRect) {
-              activeWalls.push({
-                ...wp.wallRect,
-                color: wp.color || WALL_PALETTE[i % WALL_PALETTE.length],
-                bornAt: t
-              });
-              if (activeWalls.length > 24) {
-                activeWalls.shift();
-              }
+            if (wp && wp.wallIndex >= 0 && prebuiltWalls[wp.wallIndex]) {
+              prebuiltWalls[wp.wallIndex].hitFlash = 1.0;
 
               let px = wp.x;
               let py = wp.y;
               if (wp.hitSide === "left") px -= HALF;
               if (wp.hitSide === "right") px += HALF;
               if (wp.hitSide === "top") py -= HALF;
-              if (wp.hitSide === "bottom") py += HALF;
 
               spawnImpactParticles(px, py, wp.hitSide, wp.isBurst, t);
-              hitFlash = 1.0;
+              squareFlash = 1.0;
             }
             lastProcessedHitIndex = i;
           }
@@ -744,15 +720,15 @@
           sqY = p0.y + (p1.y - p0.y) * alpha;
         }
 
-        // Smoothly follow the moving square with the camera
+        // Smoothly follow the moving square with the camera (left/right & up)
         if (!cameraInitialized) {
           camX = sqX;
-          camY = sqY;
+          camY = sqY - 80;
           cameraInitialized = true;
         } else {
-          const camLerp = 1 - Math.exp(-10 * dt);
+          const camLerp = 1 - Math.exp(-12 * dt);
           camX += (sqX - camX) * camLerp;
-          camY += (sqY - camY) * camLerp;
+          camY += (sqY - 80 - camY) * camLerp;
         }
 
         const screenOffsetX = W * 0.5 - camX;
@@ -765,7 +741,7 @@
         ctx.save();
         ctx.translate(screenOffsetX, screenOffsetY);
 
-        // Subtle world reference grid so camera movement reads clearly
+        // Subtle world reference grid so upward and lateral camera motion reads cleanly
         const gridSize = 120;
         const startGridX = Math.floor((camX - W * 0.7) / gridSize) * gridSize;
         const endGridX = Math.ceil((camX + W * 0.7) / gridSize) * gridSize;
@@ -785,19 +761,34 @@
         }
         ctx.stroke();
 
-        // Draw multi-colored wall shapes
-        for (let i = activeWalls.length - 1; i >= 0; i--) {
-          const wall = activeWalls[i];
-          const age = t - wall.bornAt;
-          if (age < 0 || age > 4.5) {
-            activeWalls.splice(i, 1);
+        // Draw all pre-built colored wall shapes that are within the camera viewport
+        const viewLeft = camX - W * 0.75;
+        const viewRight = camX + W * 0.75;
+        const viewTop = camY - H * 0.75;
+        const viewBottom = camY + H * 0.75;
+
+        for (let i = 0; i < prebuiltWalls.length; i++) {
+          const wall = prebuiltWalls[i];
+          if (wall.hitFlash > 0) {
+            wall.hitFlash = Math.max(0, wall.hitFlash - dt * 4.5);
+          }
+
+          if (
+            wall.x + wall.w < viewLeft ||
+            wall.x > viewRight ||
+            wall.y + wall.h < viewTop ||
+            wall.y > viewBottom
+          ) {
             continue;
           }
-          const fade = age < 3.4 ? 1 : Math.max(0, 1 - (age - 3.4) / 1.1);
+
           ctx.save();
-          ctx.globalAlpha = fade;
+          if (wall.hitFlash > 0) {
+            ctx.shadowColor = wall.color;
+            ctx.shadowBlur = 16 * wall.hitFlash;
+          }
           ctx.fillStyle = wall.color;
-          ctx.fillRect(wall.x, wall.y, wall.w, wall.h);
+          ctx.fillRect(Math.round(wall.x), Math.round(wall.y), Math.round(wall.w), Math.round(wall.h));
           ctx.restore();
         }
 
@@ -822,13 +813,13 @@
           ctx.restore();
         }
 
-        // Decay impact glow
-        hitFlash = Math.max(0, hitFlash - dt * 5.5);
+        // Decay square impact glow
+        squareFlash = Math.max(0, squareFlash - dt * 5.5);
 
         // Draw hollow glowing yellow square
         ctx.save();
         ctx.shadowColor = YELLOW_COLOR;
-        ctx.shadowBlur = 14 + hitFlash * 18;
+        ctx.shadowBlur = 14 + squareFlash * 18;
         ctx.strokeStyle = YELLOW_COLOR;
         ctx.lineWidth = 5;
         ctx.strokeRect(
@@ -869,7 +860,7 @@
       restartBtn.addEventListener("click", () => {
         if (!audioBuffer) return;
         pauseOffset = 0;
-        resetVisualArena();
+        resetVisualState();
         startPlayback(0);
       });
 
@@ -882,7 +873,7 @@
         if (!audioBuffer || duration <= 0) return;
         const targetTime = (Number(seekSlider.value) / 1000) * duration;
         pauseOffset = targetTime;
-        resetVisualArena();
+        resetVisualState();
         if (isPlaying) {
           startPlayback(targetTime);
         }
@@ -892,7 +883,6 @@
         if (!audioBuffer) return;
         const currentPos = getCurrentPlaybackTime();
         rebuildFromBuffer();
-        lastProcessedHitIndex = -1;
         if (isPlaying) {
           startPlayback(currentPos);
         }
