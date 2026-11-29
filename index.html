@@ -1,134 +1,62 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#080a12">
-<title>Shape Melody Looper</title>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#080a12"><title>Shape Melody Looper</title>
 <style>
-:root{color-scheme:dark;--bg:#080a12;--panel:#111522;--muted:#8790a8;--line:#252c40;--cyan:#51f5df;--violet:#8a73ff}
-*{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 50% -20%,#20274a 0,transparent 55%),var(--bg);color:#f5f7ff;font:15px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif;display:flex;justify-content:center;padding:28px 16px}
-.app{width:min(1120px,100%)}header{display:flex;align-items:center;justify-content:space-between;margin-bottom:22px}.brand{display:flex;gap:12px;align-items:center}.logo{width:38px;height:38px;border:1px solid #536080;border-radius:12px;display:grid;place-items:center;background:#171d30;color:var(--cyan);font-size:20px;box-shadow:0 0 24px #51f5df22}.brand strong{display:block;font-size:16px;letter-spacing:.02em}.brand small{color:var(--muted)}.pill{font-size:11px;color:#aab3cb;border:1px solid var(--line);border-radius:99px;padding:5px 10px;letter-spacing:.1em;text-transform:uppercase}
+:root{color-scheme:dark;--bg:#080a12;--panel:#111522;--muted:#8790a8;--line:#252c40;--cyan:#51f5df}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 50% -20%,#20274a 0,transparent 55%),var(--bg);color:#f5f7ff;font:15px/1.5 Inter,system-ui,sans-serif;display:flex;justify-content:center;padding:28px 16px}
+.app{width:min(1120px,100%)}header{display:flex;align-items:center;justify-content:space-between;margin-bottom:22px}.brand{display:flex;gap:12px;align-items:center}.logo{width:38px;height:38px;border:1px solid #536080;border-radius:12px;display:grid;place-items:center;background:#171d30;color:var(--cyan);font-size:20px}.brand strong{display:block;font-size:16px}.brand small{color:var(--muted)}.pill{font-size:11px;color:#aab3cb;border:1px solid var(--line);border-radius:99px;padding:5px 10px;letter-spacing:.1em}
 .layout{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(280px,.8fr);gap:18px}.stage-card,.panel{background:linear-gradient(145deg,#141a2a,#0e1220);border:1px solid var(--line);border-radius:20px;overflow:hidden;box-shadow:0 18px 70px #0005}.stage-top{padding:16px 18px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line)}.eyebrow{font-size:11px;color:var(--muted);letter-spacing:.14em;text-transform:uppercase}.live{display:flex;align-items:center;gap:7px;color:#9beadd;font-size:12px}.dot{width:7px;height:7px;border-radius:50%;background:var(--cyan);box-shadow:0 0 12px var(--cyan)}
 canvas{width:100%;height:auto;aspect-ratio:16/10;display:block;background:#05070d}.stage-foot{display:flex;align-items:center;justify-content:space-between;padding:12px 18px;color:var(--muted);font-size:12px}.visual-label{color:#d8def1}
-.panel{padding:20px}.panel h2{font-size:15px;margin:0 0 4px}.sub{color:var(--muted);font-size:12px;margin:0 0 18px}.drop{border:1px dashed #46516e;border-radius:15px;padding:20px 14px;text-align:center;background:#0b1020;transition:.2s;cursor:pointer}.drop.drag{border-color:var(--cyan);background:#10232b}.upload-icon{font-size:25px;color:var(--cyan);margin-bottom:5px}.drop strong{display:block;font-size:13px}.drop span{font-size:11px;color:var(--muted)}input[type=file]{display:none}.track{display:flex;align-items:center;gap:10px;margin-top:14px;padding:10px;border-radius:12px;background:#0b1020;border:1px solid var(--line);min-width:0}.track-icon{width:34px;height:34px;border-radius:9px;background:#1a2440;display:grid;place-items:center;color:var(--cyan)}.track-info{min-width:0;flex:1}.track-info strong{display:block;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.track-info small{color:var(--muted);font-size:11px}
-.controls{display:flex;gap:9px;margin-top:16px}.btn{border:1px solid #38415b;background:#1a2032;color:#edf1ff;border-radius:11px;padding:10px 14px;font:600 12px inherit;cursor:pointer;transition:.18s}.btn:hover{border-color:#697797;transform:translateY(-1px)}.btn.primary{background:linear-gradient(100deg,#43dcca,#7a8cff);border:0;color:#071018;flex:1}.btn:disabled{opacity:.35;cursor:not-allowed;transform:none}
-.section{margin-top:22px;padding-top:18px;border-top:1px solid var(--line)}.section-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}.section-head strong{font-size:12px}.value{font-size:11px;color:var(--cyan);font-variant-numeric:tabular-nums}
-input[type=range]{width:100%;accent-color:var(--cyan);margin:7px 0 0}.range-labels{display:flex;justify-content:space-between;color:var(--muted);font-size:10px}.option{display:flex;justify-content:space-between;align-items:center;padding:9px 0;color:#c5cce0;font-size:12px}.switch{appearance:none;width:34px;height:19px;border-radius:99px;background:#343c52;position:relative;cursor:pointer;transition:.2s}.switch:checked{background:#39cdbb}.switch:before{content:"";position:absolute;width:13px;height:13px;border-radius:50%;background:white;left:3px;top:3px;transition:.2s}.switch:checked:before{left:18px}.hint{margin-top:18px;padding:11px 12px;border-radius:11px;background:#111b29;color:#8e9bb5;font-size:11px}.hint b{color:#bceee8}
-footer{text-align:center;color:#69738c;font-size:11px;margin:18px 0 4px}
-@media(max-width:760px){body{padding:16px 12px}.layout{grid-template-columns:1fr}.stage-card{order:0}.panel{order:1}header{margin-bottom:15px}canvas{aspect-ratio:4/3}}
-</style>
-</head>
-<body>
-<div class="app">
+.panel{padding:20px}.panel h2{font-size:15px;margin:0 0 4px}.sub{color:var(--muted);font-size:12px;margin:0 0 18px}.drop{display:block;border:1px dashed #46516e;border-radius:15px;padding:20px 14px;text-align:center;background:#0b1020;transition:.2s;cursor:pointer}.drop.drag{border-color:var(--cyan);background:#10232b}.upload-icon{font-size:25px;color:var(--cyan);margin-bottom:5px}.drop strong{display:block;font-size:13px}.drop span{font-size:11px;color:var(--muted)}input[type=file]{display:none}.track{display:flex;align-items:center;gap:10px;margin-top:14px;padding:10px;border-radius:12px;background:#0b1020;border:1px solid var(--line);min-width:0}.track-icon{width:34px;height:34px;border-radius:9px;background:#1a2440;display:grid;place-items:center;color:var(--cyan)}.track-info{min-width:0;flex:1}.track-info strong{display:block;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.track-info small{color:var(--muted);font-size:11px}
+.controls{display:flex;gap:9px;margin-top:16px}.btn{border:1px solid #38415b;background:#1a2032;color:#edf1ff;border-radius:11px;padding:10px 14px;font:600 12px system-ui;cursor:pointer}.btn:hover{border-color:#697797}.btn.primary{background:linear-gradient(100deg,#43dcca,#7a8cff);border:0;color:#071018;flex:1}.btn:disabled{opacity:.35;cursor:not-allowed}
+.section{margin-top:22px;padding-top:18px;border-top:1px solid var(--line)}.section-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}.section-head strong{font-size:12px}.value{font-size:11px;color:var(--cyan)}input[type=range]{width:100%;accent-color:var(--cyan)}.range-labels{display:flex;justify-content:space-between;color:var(--muted);font-size:10px}.option{display:flex;justify-content:space-between;align-items:center;padding:9px 0;color:#c5cce0;font-size:12px}.switch{appearance:none;width:34px;height:19px;border-radius:99px;background:#343c52;position:relative;cursor:pointer}.switch:checked{background:#39cdbb}.switch:before{content:"";position:absolute;width:13px;height:13px;border-radius:50%;background:white;left:3px;top:3px;transition:.2s}.switch:checked:before{left:18px}.hint{margin-top:18px;padding:11px 12px;border-radius:11px;background:#111b29;color:#8e9bb5;font-size:11px}.hint b{color:#bceee8}select.btn{padding:6px 9px}footer{text-align:center;color:#69738c;font-size:11px;margin:18px 0 4px}
+@media(max-width:760px){body{padding:16px 12px}.layout{grid-template-columns:1fr}canvas{aspect-ratio:4/3}}
+</style></head>
+<body><div class="app">
 <header><div class="brand"><div class="logo">◇</div><div><strong>SHAPE / MELODY</strong><small>Audio-reactive motion playground</small></div></div><div class="pill">LOCAL AUDIO · NO UPLOAD</div></header>
-<main class="layout">
-<section class="stage-card">
- <div class="stage-top"><div><div class="eyebrow">Live visualizer</div><div class="visual-label" id="sceneName">Waiting for a melody</div></div><div class="live"><i class="dot"></i><span id="status">READY</span></div></div>
- <canvas id="scene" width="960" height="600" aria-label="A glowing shape bouncing between animated walls in time with your music"></canvas>
- <div class="stage-foot"><span id="time">00:00 / 00:00</span><span>◈ <span id="bpm">--</span> energy</span></div>
-</section>
-<aside class="panel">
- <h2>Bring a melody</h2><p class="sub">Drop in a song and watch the shape find its rhythm.</p>
- <label class="drop" id="drop" for="file"><div class="upload-icon">⇧</div><strong>Choose an audio file</strong><span>MP3 or WAV · processed in your browser</span></label>
- <input id="file" type="file" accept="audio/mpeg,audio/mp3,audio/wav,audio/x-wav,.mp3,.wav">
- <div class="track"><div class="track-icon">♫</div><div class="track-info"><strong id="trackName">No track selected</strong><small id="trackMeta">Your audio stays on this device</small></div></div>
- <div class="controls"><button class="btn primary" id="play" disabled>▶ &nbsp; Play melody</button><button class="btn" id="restart" disabled title="Restart">↺</button></div>
- <div class="section"><div class="section-head"><strong>Motion intensity</strong><span class="value" id="intensityVal">70%</span></div><input id="intensity" type="range" min="10" max="100" value="70"><div class="range-labels"><span>Floaty</span><span>Explosive</span></div></div>
- <div class="section"><div class="section-head"><strong>Visual style</strong></div><div class="option"><label for="shape">Shape</label><select id="shape" class="btn"><option value="square">Glowing square</option><option value="circle">Orb</option><option value="diamond">Diamond</option><option value="triangle">Triangle</option></select></div><div class="option"><label for="walls">Reactive walls</label><input class="switch" id="walls" type="checkbox" checked></div><div class="option"><label for="trails">Motion trails</label><input class="switch" id="trails" type="checkbox" checked></div><div class="option"><label for="loop">Loop at the end</label><input class="switch" id="loop" type="checkbox" checked></div></div>
- <div class="hint"><b>Tip:</b> Headphones on. The shape reacts to the beat, while each wall touch creates a little burst of light.</div>
-</aside>
-</main><footer>Made for melodies. Audio is decoded locally with the Web Audio API.</footer>
-</div>
+<main class="layout"><section class="stage-card">
+<div class="stage-top"><div><div class="eyebrow">Live visualizer</div><div class="visual-label" id="sceneName">Waiting for a melody</div></div><div class="live"><i class="dot"></i><span id="status">READY</span></div></div>
+<canvas id="scene" width="960" height="600" aria-label="Glowing shape bouncing between walls in time with music"></canvas>
+<div class="stage-foot"><span id="time">00:00 / 00:00</span><span>◈ <span id="energyLabel">0%</span> energy</span></div></section>
+<aside class="panel"><h2>Bring a melody</h2><p class="sub">Drop in a song and watch the shape find its rhythm.</p>
+<label class="drop" id="drop" for="file"><div class="upload-icon">⇧</div><strong>Choose an audio file</strong><span>MP3 or WAV · processed in your browser</span></label>
+<input id="file" type="file" accept="audio/mpeg,audio/mp3,audio/wav,audio/x-wav,.mp3,.wav">
+<div class="track"><div class="track-icon">♫</div><div class="track-info"><strong id="trackName">No track selected</strong><small id="trackMeta">Your audio stays on this device</small></div></div>
+<div class="controls"><button class="btn primary" id="play" disabled>▶ &nbsp; Play melody</button><button class="btn" id="restart" disabled title="Restart">↺</button></div>
+<div class="section"><div class="section-head"><strong>Motion intensity</strong><span class="value" id="intensityVal">70%</span></div><input id="intensity" type="range" min="10" max="100" value="70"><div class="range-labels"><span>Floaty</span><span>Explosive</span></div></div>
+<div class="section"><div class="section-head"><strong>Visual style</strong></div><div class="option"><label for="shape">Shape</label><select id="shape" class="btn"><option value="square">Glowing square</option><option value="circle">Orb</option><option value="diamond">Diamond</option><option value="triangle">Triangle</option></select></div>
+<div class="option"><label for="walls">Reactive walls</label><input class="switch" id="walls" type="checkbox" checked></div><div class="option"><label for="trails">Motion trails</label><input class="switch" id="trails" type="checkbox" checked></div><div class="option"><label for="loop">Loop at the end</label><input class="switch" id="loop" type="checkbox" checked></div></div>
+<div class="hint"><b>Tip:</b> Headphones on. The shape reacts to the beat, while each wall touch creates a little burst of light.</div></aside></main>
+<footer>Made for melodies. Audio is decoded locally with the Web Audio API.</footer></div>
 <script>
 (()=>{
-const $=id=>document.getElementById(id),canvas=$('scene'),ctx=canvas.getContext('2d');
-let audioCtx,source,analyser,data,audio=new Audio(),objectUrl=null,raf=0,playing=false,energy=0,low=0,high=0,lastTime=0,beat=0;
-audio.preload='metadata';audio.loop=true;
-const W=canvas.width,H=canvas.height,particles=[];
-const ball={x:W*.32,y:H*.38,vx:3.2,vy:2.6,r:13,rotation:0};
+const $=id=>document.getElementById(id),canvas=$('scene'),ctx=canvas.getContext('2d'),W=canvas.width,H=canvas.height;
+let audioCtx,source,analyser,data,objectUrl=null,raf=0,playing=false,energy=0,low=0,high=0,lastTime=0;
+const audio=new Audio();audio.preload='metadata';audio.loop=true;
+const ball={x:W*.32,y:H*.38,vx:3.2,vy:2.6,r:13,rotation:0},particles=[];
 const walls=[{x:W*.67,y:H*.12,w:W*.19,h:H*.76},{x:W*.08,y:H*.78,w:W*.42,h:10}];
-function resize(){/* canvas uses a stable internal coordinate system */}
-function fileLoaded(file){
- if(!file)return;
- if(objectUrl)URL.revokeObjectURL(objectUrl);
- objectUrl=URL.createObjectURL(file);audio.src=objectUrl;audio.load();
- $('trackName').textContent=file.name;$('trackMeta').textContent=(file.size/1048576).toFixed(2)+' MB · Ready to play';
- $('play').disabled=false;$('restart').disabled=false;$('sceneName').textContent=file.name.replace(/\.[^.]+$/,'');
- $('status').textContent='LOADED';drawIdle();
-}
-$('file').addEventListener('change',e=>fileLoaded(e.target.files[0]));
-const drop=$('drop');
-['dragenter','dragover'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add('drag')}));
-['dragleave','drop'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('drag')}));
-drop.addEventListener('drop',e=>{const f=e.dataTransfer.files[0];if(f&&(/audio\/(mpeg|wav)/.test(f.type)||/\.(mp3|wav)$/i.test(f.name)))fileLoaded(f);});
-async function setupAudio(){
- if(!audioCtx){audioCtx=new (window.AudioContext||window.webkitAudioContext)();analyser=audioCtx.createAnalyser();analyser.fftSize=1024;analyser.smoothingTimeConstant=.78;data=new Uint8Array(analyser.frequencyBinCount);source=audioCtx.createMediaElementSource(audio);source.connect(analyser);analyser.connect(audioCtx.destination);}
- if(audioCtx.state==='suspended')await audioCtx.resume();
-}
-async function togglePlay(){
- if(!audio.src)return;
- if(playing){audio.pause();playing=false;cancelAnimationFrame(raf);$('play').innerHTML='▶ &nbsp; Resume';$('status').textContent='PAUSED';return;}
- try{await setupAudio();await audio.play();playing=true;$('play').innerHTML='Ⅱ &nbsp; Pause';$('status').textContent='PLAYING';lastTime=performance.now();animate();}
- catch(e){$('status').textContent='ERROR';console.error(e);}
-}
-$('play').addEventListener('click',togglePlay);
-$('restart').addEventListener('click',()=>{audio.currentTime=0;if(!playing)togglePlay();});
-audio.addEventListener('ended',()=>{if(!$('loop').checked){playing=false;$('play').innerHTML='▶ &nbsp; Play again';$('status').textContent='FINISHED';cancelAnimationFrame(raf);}});
-audio.addEventListener('timeupdate',()=>{$('time').textContent=fmt(audio.currentTime)+' / '+fmt(audio.duration||0)});
-$('loop').addEventListener('change',e=>audio.loop=e.target.checked);
+function loadFile(file){if(!file)return;if(objectUrl)URL.revokeObjectURL(objectUrl);objectUrl=URL.createObjectURL(file);audio.src=objectUrl;audio.load();$('trackName').textContent=file.name;$('trackMeta').textContent=(file.size/1048576).toFixed(2)+' MB · Ready';$('play').disabled=false;$('restart').disabled=false;$('sceneName').textContent=file.name.replace(/\.[^.]+$/,'');$('status').textContent='LOADED';drawIdle();}
+$('file').addEventListener('change',e=>loadFile(e.target.files[0]));
+const drop=$('drop');['dragenter','dragover'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add('drag')}));['dragleave','drop'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('drag')}));
+drop.addEventListener('drop',e=>{const f=e.dataTransfer.files[0];if(f&&(/audio\/(mpeg|wav)/.test(f.type)||/\.(mp3|wav)$/i.test(f.name)))loadFile(f);});
+async function setup(){if(!audioCtx){audioCtx=new(window.AudioContext||window.webkitAudioContext)();analyser=audioCtx.createAnalyser();analyser.fftSize=1024;analyser.smoothingTimeConstant=.78;data=new Uint8Array(analyser.frequencyBinCount);source=audioCtx.createMediaElementSource(audio);source.connect(analyser);analyser.connect(audioCtx.destination);}if(audioCtx.state==='suspended')await audioCtx.resume();}
+async function toggle(){if(!audio.src)return;if(playing){audio.pause();playing=false;cancelAnimationFrame(raf);$('play').textContent='▶  Resume';$('status').textContent='PAUSED';return;}try{await setup();await audio.play();playing=true;$('play').textContent='Ⅱ  Pause';$('status').textContent='PLAYING';lastTime=performance.now();animate();}catch(e){$('status').textContent='ERROR';console.error(e);}}
+$('play').addEventListener('click',toggle);$('restart').addEventListener('click',()=>{audio.currentTime=0;if(!playing)toggle();});$('loop').addEventListener('change',e=>audio.loop=e.target.checked);
 $('intensity').addEventListener('input',e=>$('intensityVal').textContent=e.target.value+'%');
-function fmt(t){if(!isFinite(t))return'00:00';return String(Math.floor(t/60)).padStart(2,'0')+':'+String(Math.floor(t%60)).padStart(2,'0')}
-function sample(){
- analyser.getByteFrequencyData(data);let sum=0,l=0,h=0;
- for(let i=0;i<data.length;i++){sum+=data[i];if(i<14)l+=data[i];if(i>90)h+=data[i];}
- energy=sum/data.length/255;low=l/14/255;high=h/(data.length-90)/255;
- $('bpm').textContent=Math.round(energy*100)+'%';
- return energy;
-}
-function burst(x,y,color,n=18){for(let i=0;i<n;i++){let a=Math.random()*Math.PI*2,s=1+Math.random()*5;particles.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,life:1,size:1+Math.random()*3,color});}}
-function collide(){
- let hit=false;
- if(ball.x<ball.r||ball.x>W-ball.r){ball.vx*=-1;ball.x=Math.max(ball.r,Math.min(W-ball.r,ball.x));hit=true;}
- if(ball.y<ball.r||ball.y>H-ball.r){ball.vy*=-1;ball.y=Math.max(ball.r,Math.min(H-ball.r,ball.y));hit=true;}
- if($('walls').checked){
-  for(const w of walls){if(ball.x+ball.r>w.x&&ball.x-ball.r<w.x+w.w&&ball.y+ball.r>w.y&&ball.y-ball.r<w.y+w.h){
-   const ox=Math.min(ball.x+ball.r-w.x,w.x+w.w-(ball.x-ball.r)),oy=Math.min(ball.y+ball.r-w.y,w.y+w.h-(ball.y-ball.r));
-   if(ox<oy){ball.vx*=-1;ball.x+=ball.vx>0?ox:-ox;}else{ball.vy*=-1;ball.y+=ball.vy>0?oy:-oy;}hit=true;
-  }}
- }
- if(hit){beat=1;burst(ball.x,ball.y,Math.random()>.5?'#53f5df':'#8c75ff',26);}
-}
-function drawShape(){
- const s=$('shape').value,r=ball.r*(1+low*.7);
- ctx.save();ctx.translate(ball.x,ball.y);ctx.rotate(ball.rotation);ctx.shadowBlur=22+energy*35;ctx.shadowColor='#55f4e0';ctx.fillStyle='#b9fff4';ctx.strokeStyle='#55f4e0';ctx.lineWidth=3;
- ctx.beginPath();
- if(s==='circle')ctx.arc(0,0,r,0,Math.PI*2);
- else if(s==='diamond'){ctx.moveTo(0,-r*1.35);ctx.lineTo(r*1.1,0);ctx.lineTo(0,r*1.35);ctx.lineTo(-r*1.1,0);ctx.closePath();}
- else if(s==='triangle'){ctx.moveTo(0,-r*1.25);ctx.lineTo(r*1.15,r);ctx.lineTo(-r*1.15,r);ctx.closePath();}
- else ctx.roundRect(-r,-r,r*2,r*2,3);
- ctx.fill();ctx.stroke();ctx.restore();
-}
-function render(){
- if(!$('trails').checked){ctx.fillStyle='#05070d';ctx.fillRect(0,0,W,H);}else{ctx.fillStyle='rgba(5,7,13,.22)';ctx.fillRect(0,0,W,H);}
- const pulse=energy*22;
- if($('walls').checked){walls.forEach((w,i)=>{ctx.save();ctx.shadowBlur=15+pulse;ctx.shadowColor=i?'#8b70ff':'#247bff';ctx.fillStyle=i?'rgba(130,105,255,.18)':'rgba(36,105,255,.2)';ctx.strokeStyle=i?'rgba(157,133,255,.65)':'rgba(65,145,255,.75)';ctx.lineWidth=2;ctx.fillRect(w.x,w.y,w.w,w.h);ctx.strokeRect(w.x,w.y,w.w,w.h);ctx.restore();});}
- ctx.save();ctx.strokeStyle='rgba(99,123,170,.10)';ctx.lineWidth=1;for(let x=0;x<W;x+=48){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke()}for(let y=0;y<H;y+=48){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke()}ctx.restore();
- particles.forEach(p=>{ctx.globalAlpha=Math.max(0,p.life);ctx.fillStyle=p.color;ctx.shadowBlur=12;ctx.shadowColor=p.color;ctx.fillRect(p.x,p.y,p.size,p.size);});ctx.globalAlpha=1;
- drawShape();
-}
-function update(dt){
- const intensity=Number($('intensity').value)/70;
- const speed=(.45+energy*2.7)*intensity;
- ball.x+=ball.vx*speed*dt;ball.y+=ball.vy*speed*dt;ball.rotation+=.025+high*.06;collide();
- particles.forEach(p=>{p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=.985;p.vy*=.985;p.life-=.018*dt;});for(let i=particles.length-1;i>=0;i--)if(particles[i].life<=0)particles.splice(i,1);
- beat*=.92;
-}
-function animate(now=performance.now()){
- if(!playing)return;const dt=Math.min(2,(now-lastTime)/16.67||1);lastTime=now;sample();update(dt);render();raf=requestAnimationFrame(animate);
-}
-function drawIdle(){ctx.fillStyle='#05070d';ctx.fillRect(0,0,W,H);ctx.strokeStyle='rgba(99,123,170,.1)';for(let x=0;x<W;x+=48){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke()}ctx.fillStyle='#5af1df';ctx.shadowBlur=25;ctx.shadowColor='#5af1df';ctx.fillRect(W*.32,H*.38,22,22);ctx.shadowBlur=0;ctx.fillStyle='#8590aa';ctx.font='16px system-ui';ctx.textAlign='center';ctx.fillText('YOUR MELODY WILL MOVE THE SHAPE',W/2,H*.72);}
-drawIdle();window.addEventListener('resize',resize);
+audio.addEventListener('timeupdate',()=>{$('time').textContent=fmt(audio.currentTime)+' / '+fmt(audio.duration||0)});
+audio.addEventListener('ended',()=>{if(!$('loop').checked){playing=false;$('play').textContent='▶  Play again';$('status').textContent='FINISHED';cancelAnimationFrame(raf);}});
+function fmt(t){return isFinite(t)?String(Math.floor(t/60)).padStart(2,'0')+':'+String(Math.floor(t%60)).padStart(2,'0'):'00:00'}
+function sample(){analyser.getByteFrequencyData(data);let sum=0,l=0,h=0;for(let i=0;i<data.length;i++){sum+=data[i];if(i<14)l+=data[i];if(i>90)h+=data[i];}energy=sum/data.length/255;low=l/14/255;high=h/(data.length-90)/255;$('energyLabel').textContent=Math.round(energy*100)+'%';}
+function burst(x,y,color){for(let i=0;i<24;i++){let a=Math.random()*Math.PI*2,s=1+Math.random()*5;particles.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,life:1,size:1+Math.random()*3,color});}}
+function collide(){let hit=false;if(ball.x<ball.r||ball.x>W-ball.r){ball.vx*=-1;ball.x=Math.max(ball.r,Math.min(W-ball.r,ball.x));hit=true;}if(ball.y<ball.r||ball.y>H-ball.r){ball.vy*=-1;ball.y=Math.max(ball.r,Math.min(H-ball.r,ball.y));hit=true;}
+if($('walls').checked)for(const w of walls)if(ball.x+ball.r>w.x&&ball.x-ball.r<w.x+w.w&&ball.y+ball.r>w.y&&ball.y-ball.r<w.y+w.h){let ox=Math.min(ball.x+ball.r-w.x,w.x+w.w-(ball.x-ball.r)),oy=Math.min(ball.y+ball.r-w.y,w.y+w.h-(ball.y-ball.r));if(ox<oy){ball.vx*=-1;ball.x+=ball.vx>0?ox:-ox;}else{ball.vy*=-1;ball.y+=ball.vy>0?oy:-oy;}hit=true;}if(hit)burst(ball.x,ball.y,Math.random()>.5?'#53f5df':'#8c75ff');}
+function drawShape(){let s=$('shape').value,r=ball.r*(1+low*.7);ctx.save();ctx.translate(ball.x,ball.y);ctx.rotate(ball.rotation);ctx.shadowBlur=22+energy*35;ctx.shadowColor='#55f4e0';ctx.fillStyle='#b9fff4';ctx.strokeStyle='#55f4e0';ctx.lineWidth=3;ctx.beginPath();if(s==='circle')ctx.arc(0,0,r,0,Math.PI*2);else if(s==='diamond'){ctx.moveTo(0,-r*1.35);ctx.lineTo(r*1.1,0);ctx.lineTo(0,r*1.35);ctx.lineTo(-r*1.1,0);ctx.closePath();}else if(s==='triangle'){ctx.moveTo(0,-r*1.25);ctx.lineTo(r*1.15,r);ctx.lineTo(-r*1.15,r);ctx.closePath();}else ctx.roundRect(-r,-r,r*2,r*2,3);ctx.fill();ctx.stroke();ctx.restore();}
+function render(){ctx.fillStyle=$('trails').checked?'rgba(5,7,13,.22)':'#05070d';ctx.fillRect(0,0,W,H);if($('walls').checked)walls.forEach((w,i)=>{ctx.save();ctx.shadowBlur=18+energy*25;ctx.shadowColor=i?'#8b70ff':'#247bff';ctx.fillStyle=i?'rgba(130,105,255,.18)':'rgba(36,105,255,.2)';ctx.strokeStyle=i?'rgba(157,133,255,.65)':'rgba(65,145,255,.75)';ctx.lineWidth=2;ctx.fillRect(w.x,w.y,w.w,w.h);ctx.strokeRect(w.x,w.y,w.w,w.h);ctx.restore();});ctx.strokeStyle='rgba(99,123,170,.10)';ctx.lineWidth=1;for(let x=0;x<W;x+=48){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke();}for(let y=0;y<H;y+=48){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke();}particles.forEach(p=>{ctx.globalAlpha=Math.max(0,p.life);ctx.fillStyle=p.color;ctx.shadowBlur=12;ctx.shadowColor=p.color;ctx.fillRect(p.x,p.y,p.size,p.size);});ctx.globalAlpha=1;drawShape();}
+function update(dt){let speed=(.45+energy*2.7)*(Number($('intensity').value)/70);ball.x+=ball.vx*speed*dt;ball.y+=ball.vy*speed*dt;ball.rotation+=.025+high*.06;collide();particles.forEach(p=>{p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=.985;p.vy*=.985;p.life-=.018*dt;});for(let i=particles.length-1;i>=0;i--)if(particles[i].life<=0)particles.splice(i,1);}
+function animate(now=performance.now()){if(!playing)return;let dt=Math.min(2,(now-lastTime)/16.67||1);lastTime=now;sample();update(dt);render();raf=requestAnimationFrame(animate);}
+function drawIdle(){ctx.fillStyle='#05070d';ctx.fillRect(0,0,W,H);ctx.strokeStyle='rgba(99,123,170,.1)';for(let x=0;x<W;x+=48){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke();}ctx.fillStyle='#5af1df';ctx.shadowBlur=25;ctx.shadowColor='#5af1df';ctx.fillRect(W*.32,H*.38,22,22);ctx.shadowBlur=0;ctx.fillStyle='#8590aa';ctx.font='16px system-ui';ctx.textAlign='center';ctx.fillText('YOUR MELODY WILL MOVE THE SHAPE',W/2,H*.72);}
+drawIdle();
 })();
-</script>
-</body></html>
+</script></body></html>
