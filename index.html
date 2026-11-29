@@ -1,62 +1,863 @@
-<!doctype html>
-<html lang="en"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#03040a"><title>Shape Melody Looper</title>
-<style>
-*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#03040a;color:#f6f7ff;font-family:Inter,system-ui,sans-serif}#game{position:fixed;inset:0;width:100%;height:100%;display:block}
-.hud{position:fixed;z-index:3;inset:0;pointer-events:none;display:flex;flex-direction:column;justify-content:space-between;padding:env(safe-area-inset-top,12px) 14px env(safe-area-inset-bottom,12px)}.top,.bottom{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}.brand{font-size:11px;font-weight:900;letter-spacing:.18em;text-shadow:0 2px 12px #000}.track{font-size:11px;color:#aab5d4;margin-top:5px;max-width:65vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.right,.controls{display:flex;gap:7px;pointer-events:auto}.glass,.controls button{border:1px solid #ffffff30;background:#080d1be8;color:#edf4ff;border-radius:999px;padding:9px 12px;font-size:11px;backdrop-filter:blur(12px);cursor:pointer}.bottom{align-items:flex-end}.readout{font-size:10px;color:#b5c2e0;line-height:1.7;text-shadow:0 2px 8px #000}.readout b{color:#65f7e5}.controls button{border-radius:12px;padding:10px 13px}.controls .primary,.choose{background:#eaff58;color:#101400;border:0;font-weight:900}#file{display:none}.gate{position:fixed;z-index:5;inset:0;display:grid;place-items:center;padding:24px;background:radial-gradient(ellipse at 50% 45%,#102454c9,transparent 58%),#03040add;backdrop-filter:blur(5px)}.gate-card{width:min(390px,100%);text-align:center;padding:28px 22px;border:1px solid #3c65bb80;border-radius:24px;background:#070d1def;box-shadow:0 20px 90px #000b}.mark{font-size:34px;color:#eaff58}.gate h1{font-size:20px;letter-spacing:.08em;margin:8px 0}.gate p{font-size:12px;line-height:1.6;color:#aebbd8;margin:0 0 20px}.choose{width:100%;border-radius:14px;padding:14px;font-size:13px;cursor:pointer}.formats{font-size:10px;color:#7586ac;margin-top:12px}.hidden{display:none!important}#help{position:fixed;z-index:4;right:14px;top:58px;width:min(280px,calc(100vw - 28px));padding:14px;border:1px solid #ffffff25;border-radius:15px;background:#080d1bf2;color:#cbd5ed;font-size:11px;line-height:1.55;display:none}#help.show{display:block}
-</style></head><body>
-<canvas id="game"></canvas>
-<div class="hud"><div class="top"><div><div class="brand">SHAPE / MELODY</div><div class="track" id="trackName">WAITING FOR AUDIO</div></div><div class="right"><button class="glass" id="helpBtn">HOW IT WORKS</button><button class="glass" id="fullBtn">⛶ FULLSCREEN</button></div></div>
-<div class="bottom"><div class="readout"><span id="state">READY</span> · ENERGY <b id="energy">0%</b><br><span id="clock">00:00 / 00:00</span></div><div class="controls"><button id="restart">↺</button><button class="primary" id="play" disabled>▶ PLAY</button><button id="upload">＋ AUDIO</button></div></div></div>
-<div id="help">One shape follows a smooth, repeating left-right route at a constant forward speed. The camera is locked to the shape, so the course scrolls around it. Bright objects are deliberately placed directly on its route: it will visibly hit each one, creating a burst and expanding ring. Music changes only glow and particles—not movement speed or direction.</div>
-<input id="file" type="file" accept=".mp3,.wav,audio/mpeg,audio/wav">
-<div class="gate" id="gate"><div class="gate-card"><div class="mark">◆</div><h1>ENTER THE MELODY</h1><p>Choose an MP3 or WAV. Follow one shape as it moves left and right through a scrolling course, hitting objects along the way.</p><button class="choose" id="choose">CHOOSE AUDIO FILE</button><div class="formats">MP3 · WAV · LOCAL PLAYBACK · FULL SCREEN</div></div></div>
-<script>
-(()=>{
-const $=id=>document.getElementById(id),canvas=$('game'),ctx=canvas.getContext('2d');
-let W=0,H=0,dpr=1,audioCtx,analyser,source,data,audio=new Audio(),fileUrl=null,playing=false,raf=0,last=0,energy=0,worldY=0,worldX=0,camX=0,camY=0,impact=0,clock=0;
-audio.loop=true;audio.preload='metadata';
-const obstacles=[],particles=[],rings=[],TAU=Math.PI*2;
-const player={r:15,angle:0,trail:[]};
-const rand=(a,b)=>a+Math.random()*(b-a);
-function pathX(y){return W*.5+Math.sin(y*.0042)*W*.31;}
-function resize(){dpr=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;canvas.width=W*dpr;canvas.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);if(!obstacles.length)buildCourse();}
-function buildCourse(){obstacles.length=0;for(let i=1;i<180;i++){let y=i*250+110;let r=24;obstacles.push({x:pathX(y),y,r,hit:false,kind:i%3});}}
-function reset(){worldY=0;worldX=pathX(0);camX=worldX-W/2;camY=worldY-H*.52;player.trail.length=0;particles.length=0;rings.length=0;impact=0;clock=0;obstacles.forEach(o=>o.hit=false);}
-function load(f){if(!f||!(/\.(mp3|wav)$/i.test(f.name)))return;if(fileUrl)URL.revokeObjectURL(fileUrl);fileUrl=URL.createObjectURL(f);audio.src=fileUrl;audio.load();$('trackName').textContent=f.name.toUpperCase();$('gate').classList.add('hidden');$('play').disabled=false;$('state').textContent='TRACK LOADED';$('play').textContent='▶ PLAY';playing=false;cancelAnimationFrame(raf);reset();draw();}
-$('file').onchange=e=>load(e.target.files[0]);$('choose').onclick=()=>$('file').click();$('upload').onclick=()=>$('file').click();
-async function setup(){if(!audioCtx){audioCtx=new(window.AudioContext||window.webkitAudioContext)();analyser=audioCtx.createAnalyser();analyser.fftSize=1024;analyser.smoothingTimeConstant=.82;data=new Uint8Array(analyser.frequencyBinCount);source=audioCtx.createMediaElementSource(audio);source.connect(analyser);analyser.connect(audioCtx.destination);}if(audioCtx.state==='suspended')await audioCtx.resume();}
-async function toggle(){if(!audio.src)return;if(playing){audio.pause();playing=false;cancelAnimationFrame(raf);$('play').textContent='▶ RESUME';$('state').textContent='PAUSED';return;}try{await setup();await audio.play();playing=true;$('play').textContent='Ⅱ PAUSE';$('state').textContent='PLAYING';last=performance.now();animate();}catch(e){$('state').textContent='AUDIO ERROR';console.error(e);}}
-$('play').onclick=toggle;$('restart').onclick=()=>{if(!audio.src)return;audio.currentTime=0;reset();if(!playing)toggle();};
-$('fullBtn').onclick=async()=>{try{if(!document.fullscreenElement)await document.documentElement.requestFullscreen();else await document.exitFullscreen();}catch(e){}};
-$('helpBtn').onclick=()=>$('help').classList.toggle('show');
-audio.addEventListener('timeupdate',()=>{$('clock').textContent=fmt(audio.currentTime)+' / '+fmt(audio.duration||0)});
-function fmt(t){return isFinite(t)?String(Math.floor(t/60)).padStart(2,'0')+':'+String(Math.floor(t%60)).padStart(2,'0'):'00:00'}
-function analyse(){if(!analyser)return;analyser.getByteFrequencyData(data);let sum=0;for(let i=0;i<data.length;i++)sum+=data[i]/255;energy=sum/data.length;$('energy').textContent=Math.round(energy*100)+'%';}
-function burst(x,y,n=24){for(let i=0;i<n;i++){let a=rand(0,TAU),v=rand(1.5,5);particles.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,life:1,size:rand(1.5,4)});}rings.push({x,y,r:5,life:1});}
-function update(dt){
- // Fixed forward pace and a smooth left-right wave. Audio never changes the motion.
- worldY+=2.6*dt;worldX=pathX(worldY);clock+=dt;
- // Camera is directly locked to the player, with no easing lag.
- camX=worldX-W/2;camY=worldY-H*.52;
- for(const o of obstacles){if(o.hit)continue;let dx=worldX-o.x,dy=worldY-o.y;if(dx*dx+dy*dy<Math.pow(player.r+o.r,2)){o.hit=true;impact=1;burst(W/2,H*.52,34);}}
- player.angle+=.018*dt;player.trail.push({x:W/2,y:H*.52});if(player.trail.length>18)player.trail.shift();
- particles.forEach(p=>{p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=Math.pow(.985,dt);p.vy*=Math.pow(.985,dt);p.life-=.026*dt;});for(let i=particles.length-1;i>=0;i--)if(particles[i].life<=0)particles.splice(i,1);
- rings.forEach(r=>{r.r+=3*dt;r.life-=.035*dt;});for(let i=rings.length-1;i>=0;i--)if(rings[i].life<=0)rings.splice(i,1);impact*=Math.pow(.88,dt);
-}
-function draw(){
- ctx.fillStyle=playing?'rgba(2,3,10,.24)':'#03040a';ctx.fillRect(0,0,W,H);
- ctx.save();ctx.translate(-camX,-camY);
- for(let i=0;i<80;i++){let wx=(i*173)%Math.max(W,1),wy=(i*211+Math.floor(camY/190)*190);ctx.fillStyle='rgba(120,160,255,.25)';ctx.fillRect(wx,wy,2,2);}
- obstacles.forEach(o=>{if(o.y<camY-100||o.y>camY+H+100)return;ctx.save();ctx.translate(o.x,o.y);ctx.rotate(Math.PI/4);ctx.shadowColor=o.hit?'#eaff58':'#087bff';ctx.shadowBlur=18+energy*25;ctx.fillStyle=o.hit?'#eaff58':'#0861ed';ctx.strokeStyle=o.hit?'#fffbb0':'#8cc6ff';ctx.lineWidth=2;ctx.fillRect(-o.r,-o.r,o.r*2,o.r*2);ctx.strokeRect(-o.r,-o.r,o.r*2,o.r*2);ctx.restore();});
- ctx.restore();
- player.trail.forEach((p,i)=>{ctx.globalAlpha=i/player.trail.length*.22;ctx.fillStyle='#eaff58';ctx.beginPath();ctx.arc(p.x,p.y,3,0,TAU);ctx.fill();});ctx.globalAlpha=1;
- rings.forEach(r=>{ctx.globalAlpha=r.life;ctx.strokeStyle='#eaff58';ctx.lineWidth=2.5;ctx.beginPath();ctx.arc(r.x,r.y,r.r,0,TAU);ctx.stroke();});ctx.globalAlpha=1;
- particles.forEach(p=>{ctx.globalAlpha=p.life;ctx.fillStyle='#eaff58';ctx.shadowColor='#eaff58';ctx.shadowBlur=12;ctx.beginPath();ctx.arc(p.x,p.y,p.size*p.life,0,TAU);ctx.fill();});ctx.globalAlpha=1;ctx.shadowBlur=0;
- ctx.save();ctx.translate(W/2,H*.52);ctx.rotate(player.angle);let s=player.r+impact*4;ctx.shadowColor='#f4ff4e';ctx.shadowBlur=24+energy*35+impact*30;ctx.fillStyle='#fffda0';ctx.strokeStyle='#eaff43';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(0,-s);ctx.lineTo(s,s);ctx.lineTo(-s,s);ctx.closePath();ctx.fill();ctx.stroke();ctx.restore();ctx.shadowBlur=0;
-}
-function animate(now=performance.now()){if(!playing)return;let dt=Math.min(2.5,(now-last)/16.67||1);last=now;analyse();update(dt);draw();raf=requestAnimationFrame(animate);}
-resize();reset();draw();
-})();
-</script></body></html>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Harmoniq Bouncing Square Melody Visualizer</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background-color: #0d0d10;
+      color: #f3f4f6;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      gap: 14px;
+      overflow-x: hidden;
+    }
+
+    .stage-wrapper {
+      position: relative;
+      width: min(92vw, 410px);
+      aspect-ratio: 9 / 16;
+      background: #000000;
+      border-radius: 16px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(255, 255, 255, 0.08);
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+      background: #000000;
+    }
+
+    .drop-overlay {
+      position: absolute;
+      inset: 0;
+      background: rgba(0, 72, 255, 0.25);
+      border: 3px dashed #ffe600;
+      border-radius: 16px;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      font-weight: 700;
+      font-size: 1.1rem;
+      color: #ffe600;
+      pointer-events: none;
+      backdrop-filter: blur(4px);
+    }
+
+    .stage-wrapper.dragover .drop-overlay {
+      display: flex;
+    }
+
+    .controls-bar {
+      width: min(92vw, 410px);
+      background: #16171d;
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      border-radius: 14px;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .controls-top {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    button,
+    .file-label {
+      appearance: none;
+      border: none;
+      border-radius: 8px;
+      padding: 8px 12px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: transform 0.1s ease, background-color 0.15s ease, opacity 0.15s ease;
+      user-select: none;
+    }
+
+    button:active,
+    .file-label:active {
+      transform: scale(0.97);
+    }
+
+    .btn-primary {
+      background: #ffe600;
+      color: #000000;
+    }
+
+    .btn-primary:hover {
+      background: #ffed4a;
+    }
+
+    .btn-secondary {
+      background: #252732;
+      color: #f3f4f6;
+    }
+
+    .btn-secondary:hover {
+      background: #303341;
+    }
+
+    .file-label {
+      background: #0048ff;
+      color: #ffffff;
+      margin-left: auto;
+    }
+
+    .file-label:hover {
+      background: #1a5bff;
+    }
+
+    input[type="file"] {
+      display: none;
+    }
+
+    .scrubber-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 0.75rem;
+      color: #9ca3af;
+      font-variant-numeric: tabular-nums;
+    }
+
+    input[type="range"] {
+      flex: 1;
+      accent-color: #ffe600;
+      cursor: pointer;
+      height: 4px;
+      background: #2c2f3c;
+      border-radius: 999px;
+    }
+
+    .meta-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.78rem;
+      color: #9ca3af;
+      gap: 8px;
+    }
+
+    .track-name {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 220px;
+      color: #d1d5db;
+    }
+
+    .sensitivity-group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .sensitivity-group input[type="range"] {
+      width: 72px;
+    }
+  </style>
+</head>
+<body>
+  <div class="stage-wrapper" id="stageWrapper">
+    <canvas id="canvas" width="540" height="960"></canvas>
+    <div class="drop-overlay">Drop .MP3 or .WAV file</div>
+  </div>
+
+  <div class="controls-bar">
+    <div class="controls-top">
+      <button id="playPauseBtn" class="btn-primary">▶ Play</button>
+      <button id="restartBtn" class="btn-secondary">↺ Restart</button>
+      <label class="file-label" for="audioInput">Upload .MP3 / .WAV</label>
+      <input type="file" id="audioInput" accept=".mp3,.wav,audio/mpeg,audio/wav,audio/*" />
+    </div>
+
+    <div class="scrubber-row">
+      <span id="currentTimeLabel">0:00</span>
+      <input type="range" id="seekSlider" min="0" max="1000" value="0" />
+      <span id="durationLabel">0:00</span>
+    </div>
+
+    <div class="meta-row">
+      <span class="track-name" id="trackName">Built-in Synth Melody (Loop)</span>
+      <div class="sensitivity-group">
+        <label for="sensitivitySlider">Sensitivity</label>
+        <input type="range" id="sensitivitySlider" min="1" max="100" value="55" />
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      const canvas = document.getElementById("canvas");
+      const ctx = canvas.getContext("2d");
+      const W = canvas.width;   // 540
+      const H = canvas.height;  // 960
+
+      const playPauseBtn = document.getElementById("playPauseBtn");
+      const restartBtn = document.getElementById("restartBtn");
+      const audioInput = document.getElementById("audioInput");
+      const seekSlider = document.getElementById("seekSlider");
+      const currentTimeLabel = document.getElementById("currentTimeLabel");
+      const durationLabel = document.getElementById("durationLabel");
+      const trackNameEl = document.getElementById("trackName");
+      const sensitivitySlider = document.getElementById("sensitivitySlider");
+      const stageWrapper = document.getElementById("stageWrapper");
+
+      // Visual constants matching the video
+      const SQUARE_SIZE = 32;
+      const HALF = SQUARE_SIZE / 2;
+      const MARGIN = 26;
+      const BLUE_COLOR = "#0048FF";
+      const YELLOW_COLOR = "#FFE600";
+
+      // Audio state
+      let audioCtx = null;
+      let audioBuffer = null;
+      let sourceNode = null;
+      let isPlaying = false;
+      let startTime = 0;       // audioCtx.currentTime when playback started
+      let pauseOffset = 0;     // seconds into buffer
+      let duration = 0;
+
+      // Choreography & Visual State
+      let noteEvents = [];     // [{ time, strength, midiHint }]
+      let waypoints = [];      // [{ time, x, y, hitSide, wallRect, isBurst }]
+      let activeWalls = [];    // [{ x, y, w, h, alpha, bornAt }]
+      let particles = [];      // [{ x, y, vx, vy, size, color, bornAt, life }]
+      let hitFlash = 0;
+      let lastProcessedHitIndex = -1;
+      let lastLoopCount = 0;
+
+      // Initialize Web Audio Context lazily
+      function ensureAudioContext() {
+        if (!audioCtx) {
+          const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+          audioCtx = new AudioContextClass();
+        }
+        if (audioCtx.state === "suspended") {
+          audioCtx.resume();
+        }
+      }
+
+      // Generate a built-in marimba/pluck melody buffer so the demo works immediately on load
+      async function createBuiltInMelodyBuffer() {
+        ensureAudioContext();
+        const sampleRate = audioCtx.sampleRate;
+        const bpm = 128;
+        const sixteenth = 60 / bpm / 4;
+
+        // Melodic sequence inspired by viral piano/marimba melody loops
+        const pattern = [
+          [0, 64, 1.0], [2, 67, 0.9], [4, 71, 1.0], [6, 72, 0.95],
+          [8, 71, 0.85], [10, 67, 0.85], [12, 64, 1.0], [15, 62, 0.8],
+          [16, 64, 1.0], [18, 67, 0.9], [20, 74, 1.0], [22, 72, 0.95],
+          [24, 71, 0.9], [26, 69, 0.85], [28, 67, 1.0], [30, 66, 0.85],
+          // Rapid staircase fill
+          [32, 64, 1.0], [33, 66, 0.75], [34, 67, 0.8], [35, 69, 0.85],
+          [36, 71, 0.9], [37, 72, 0.95], [38, 74, 1.0], [40, 76, 1.0],
+          [42, 74, 0.9], [44, 71, 0.95], [46, 67, 0.85],
+          [48, 69, 1.0], [50, 72, 0.9], [52, 76, 1.0], [54, 74, 0.9],
+          [56, 72, 0.85], [58, 71, 0.85], [60, 69, 0.95], [62, 67, 0.85]
+        ];
+
+        const totalSteps = 64;
+        const totalDuration = totalSteps * sixteenth;
+        const length = Math.ceil(totalDuration * sampleRate);
+        const buffer = audioCtx.createBuffer(1, length, sampleRate);
+        const data = buffer.getChannelData(0);
+
+        for (const [step, midi, vel] of pattern) {
+          const noteStart = Math.floor(step * sixteenth * sampleRate);
+          const freq = 440 * Math.pow(2, (midi - 69) / 12);
+          const noteDurSamples = Math.floor(0.32 * sampleRate);
+
+          for (let i = 0; i < noteDurSamples && noteStart + i < length; i++) {
+            const t = i / sampleRate;
+            const env = Math.exp(-t * 11) * (1 - Math.exp(-t * 180));
+            const tone =
+              Math.sin(2 * Math.PI * freq * t) * 0.65 +
+              Math.sin(2 * Math.PI * freq * 2 * t) * 0.25 * Math.exp(-t * 18) +
+              Math.sin(2 * Math.PI * freq * 4 * t) * 0.1 * Math.exp(-t * 35);
+            data[noteStart + i] += tone * env * vel * 0.42;
+          }
+        }
+
+        return buffer;
+      }
+
+      // Onset detection using spectral/energy flux across short frames
+      function detectNoteOnsets(buffer, sensitivityPercent) {
+        const channelData = buffer.getChannelData(0);
+        const sampleRate = buffer.sampleRate;
+        const hopSize = Math.floor(sampleRate * 0.01); // 10ms hops
+        const frameSize = hopSize * 2;
+        const numFrames = Math.floor((channelData.length - frameSize) / hopSize);
+
+        if (numFrames <= 0) return [];
+
+        const energies = new Float32Array(numFrames);
+        for (let f = 0; f < numFrames; f++) {
+          const offset = f * hopSize;
+          let sum = 0;
+          // High-frequency emphasized energy (first-order difference) catches percussive & melodic attacks cleanly
+          for (let i = 1; i < frameSize; i++) {
+            const diff = channelData[offset + i] - channelData[offset + i - 1] * 0.85;
+            sum += diff * diff;
+          }
+          energies[f] = Math.sqrt(sum / frameSize);
+        }
+
+        // Positive spectral/energy flux
+        const flux = new Float32Array(numFrames);
+        let maxFlux = 0;
+        for (let f = 1; f < numFrames; f++) {
+          const d = energies[f] - energies[f - 1];
+          flux[f] = d > 0 ? d : 0;
+          if (flux[f] > maxFlux) maxFlux = flux[f];
+        }
+
+        if (maxFlux === 0) return [];
+
+        // Map sensitivity (1..100) to threshold multiplier & minimum inter-onset interval
+        const normSens = sensitivityPercent / 100; // 0.01 .. 1.0
+        const thresholdRatio = 0.34 - normSens * 0.27; // 0.33 (strict) down to 0.07 (sensitive)
+        const minGapSeconds = 0.065; // Allows rapid 16th-note bursts while preventing double triggers
+        const minGapFrames = Math.ceil(minGapSeconds / 0.01);
+
+        const events = [];
+        let lastFrame = -minGapFrames;
+
+        for (let f = 2; f < numFrames - 2; f++) {
+          // Local adaptive mean over ±15 frames
+          let localSum = 0;
+          let count = 0;
+          for (let k = Math.max(0, f - 15); k <= Math.min(numFrames - 1, f + 15); k++) {
+            localSum += flux[k];
+            count++;
+          }
+          const localMean = localSum / count;
+          const threshold = Math.max(maxFlux * thresholdRatio * 0.45, localMean * (1.8 - normSens * 0.7));
+
+          if (
+            flux[f] > threshold &&
+            flux[f] >= flux[f - 1] &&
+            flux[f] > flux[f + 1] &&
+            f - lastFrame >= minGapFrames
+          ) {
+            const time = (f * hopSize) / sampleRate;
+            if (time > 0.03 && time < buffer.duration - 0.04) {
+              events.push({
+                time,
+                strength: Math.min(1, flux[f] / maxFlux)
+              });
+              lastFrame = f;
+            }
+          }
+        }
+
+        return events;
+      }
+
+      // Deterministic PRNG so the choreography for a given song is 100% consistent across loops
+      function createSeededRng(seed) {
+        let s = seed >>> 0;
+        return () => {
+          s = (s * 1664525 + 1013904223) >>> 0;
+          return s / 4294967296;
+        };
+      }
+
+      // Pre-bake deterministic bounce waypoints & blue wall placements for every detected note
+      function buildChoreography(events, totalDur) {
+        const rng = createSeededRng(1337 + events.length * 97);
+        const pts = [];
+
+        // Initial arena bounds
+        let minX = MARGIN + HALF;
+        let maxX = W - MARGIN - HALF;
+        let minY = MARGIN + HALF;
+        let maxY = H - MARGIN - HALF;
+
+        let curX = W * 0.5;
+        let curY = H * 0.48;
+        let curTime = 0;
+
+        // Direction signs: +1 or -1
+        let dirX = 1;
+        let dirY = -1;
+
+        pts.push({
+          time: 0,
+          x: curX,
+          y: curY,
+          hitSide: null,
+          wallRect: null,
+          isBurst: false
+        });
+
+        for (let i = 0; i < events.length; i++) {
+          const ev = events[i];
+          const dt = Math.max(0.04, ev.time - curTime);
+          const prevDt = i > 0 ? events[i].time - events[i - 1].time : 0.3;
+          const isBurst = prevDt < 0.14;
+
+          // Choose whether this bounce hits horizontally (left/right wall) or vertically (top/bottom wall)
+          const hitHorizontal = i % 2 === 0 ? rng() > 0.25 : rng() > 0.75;
+
+          // Target speed scaled gracefully to the note interval so movement feels crisp and energetic
+          const baseSpeed = isBurst ? 420 : 540;
+          const travelDist = Math.min(260, Math.max(38, baseSpeed * Math.min(dt, 0.45)));
+
+          let nextX = curX;
+          let nextY = curY;
+          let hitSide = "right";
+          let wallRect = null;
+
+          if (hitHorizontal) {
+            // Move in dirX and strike a newly spawned or outer vertical blue wall
+            let candidateX = curX + dirX * travelDist;
+            if (candidateX > maxX) {
+              candidateX = maxX;
+              dirX = 1;
+            } else if (candidateX < minX) {
+              candidateX = minX;
+              dirX = -1;
+            }
+
+            const dy = (rng() * 0.75 + 0.25) * travelDist * dirY;
+            nextY = Math.max(minY + 30, Math.min(maxY - 30, curY + dy));
+            if (nextY <= minY + 32) dirY = 1;
+            if (nextY >= maxY - 32) dirY = -1;
+            nextX = candidateX;
+
+            if (dirX > 0) {
+              hitSide = "right";
+              const wallX = nextX + HALF;
+              const wallW = Math.max(24, W - wallX);
+              const wallH = isBurst ? 110 : Math.floor(170 + rng() * 190);
+              const wallY = Math.max(0, Math.min(H - wallH, nextY - wallH * (0.3 + rng() * 0.4)));
+              wallRect = { x: wallX, y: wallY, w: wallW, h: wallH };
+            } else {
+              hitSide = "left";
+              const wallRight = nextX - HALF;
+              const wallW = Math.max(24, wallRight);
+              const wallH = isBurst ? 110 : Math.floor(170 + rng() * 190);
+              const wallY = Math.max(0, Math.min(H - wallH, nextY - wallH * (0.3 + rng() * 0.4)));
+              wallRect = { x: 0, y: wallY, w: wallW, h: wallH };
+            }
+
+            // Reflect X direction upon hitting vertical wall
+            dirX = -dirX;
+          } else {
+            // Move in dirY and strike a newly spawned horizontal blue wall
+            let candidateY = curY + dirY * travelDist;
+            if (candidateY > maxY) {
+              candidateY = maxY;
+              dirY = 1;
+            } else if (candidateY < minY) {
+              candidateY = minY;
+              dirY = -1;
+            }
+
+            const dx = (rng() * 0.75 + 0.25) * travelDist * dirX;
+            nextX = Math.max(minX + 30, Math.min(maxX - 30, curX + dx));
+            if (nextX <= minX + 32) dirX = 1;
+            if (nextX >= maxX - 32) dirX = -1;
+            nextY = candidateY;
+
+            if (dirY > 0) {
+              hitSide = "bottom";
+              const wallY = nextY + HALF;
+              const wallH = Math.max(24, H - wallY);
+              const wallW = isBurst ? 110 : Math.floor(160 + rng() * 160);
+              const wallX = Math.max(0, Math.min(W - wallW, nextX - wallW * (0.3 + rng() * 0.4)));
+              wallRect = { x: wallX, y: wallY, w: wallW, h: wallH };
+            } else {
+              hitSide = "top";
+              const wallBottom = nextY - HALF;
+              const wallH = Math.max(24, wallBottom);
+              const wallW = isBurst ? 110 : Math.floor(160 + rng() * 160);
+              const wallX = Math.max(0, Math.min(W - wallW, nextX - wallW * (0.3 + rng() * 0.4)));
+              wallRect = { x: wallX, y: 0, w: wallW, h: wallH };
+            }
+
+            // Reflect Y direction upon hitting horizontal wall
+            dirY = -dirY;
+          }
+
+          pts.push({
+            time: ev.time,
+            x: nextX,
+            y: nextY,
+            hitSide,
+            wallRect,
+            isBurst
+          });
+
+          curX = nextX;
+          curY = nextY;
+          curTime = ev.time;
+        }
+
+        // Smooth glide after the final note until loop end so the reset feels clean
+        const endX = W * 0.5;
+        const endY = H * 0.48;
+        pts.push({
+          time: Math.max(curTime + 0.05, totalDur),
+          x: endX,
+          y: endY,
+          hitSide: null,
+          wallRect: null,
+          isBurst: false
+        });
+
+        return pts;
+      }
+
+      // Spawn crisp rainbow pixel squares on collision
+      function spawnImpactParticles(x, y, hitSide, isBurst, nowTime) {
+        const count = isBurst ? 12 : 22;
+        for (let i = 0; i < count; i++) {
+          let angle = Math.random() * Math.PI * 2;
+          // Bias particles away from the wall surface
+          if (hitSide === "left") angle = (Math.random() - 0.5) * Math.PI * 0.85;
+          if (hitSide === "right") angle = Math.PI + (Math.random() - 0.5) * Math.PI * 0.85;
+          if (hitSide === "top") angle = Math.PI * 0.5 + (Math.random() - 0.5) * Math.PI * 0.85;
+          if (hitSide === "bottom") angle = -Math.PI * 0.5 + (Math.random() - 0.5) * Math.PI * 0.85;
+
+          const speed = 70 + Math.random() * 240;
+          const hue = (i * (360 / count) + nowTime * 220) % 360;
+          particles.push({
+            x,
+            y,
+            vx: Math.cos(angle) * speed,
+            vy: Math.sin(angle) * speed,
+            size: Math.random() > 0.45 ? 6 : 4,
+            color: `hsl(${hue}, 100%, 58%)`,
+            bornAt: nowTime,
+            life: 0.38 + Math.random() * 0.25
+          });
+        }
+      }
+
+      function resetVisualArena() {
+        activeWalls = [];
+        particles = [];
+        hitFlash = 0;
+        lastProcessedHitIndex = -1;
+      }
+
+      function rebuildFromBuffer() {
+        if (!audioBuffer) return;
+        duration = audioBuffer.duration;
+        durationLabel.textContent = formatTime(duration);
+        const sensitivity = Number(sensitivitySlider.value);
+        noteEvents = detectNoteOnsets(audioBuffer, sensitivity);
+        waypoints = buildChoreography(noteEvents, duration);
+        resetVisualArena();
+      }
+
+      function startPlayback(offset = 0) {
+        if (!audioBuffer) return;
+        ensureAudioContext();
+        stopSourceOnly();
+
+        sourceNode = audioCtx.createBufferSource();
+        sourceNode.buffer = audioBuffer;
+        sourceNode.loop = true;
+        sourceNode.connect(audioCtx.destination);
+
+        const safeOffset = ((offset % duration) + duration) % duration;
+        startTime = audioCtx.currentTime - safeOffset;
+        lastLoopCount = Math.floor(safeOffset / duration);
+        sourceNode.start(0, safeOffset);
+
+        isPlaying = true;
+        playPauseBtn.textContent = "❚❚ Pause";
+      }
+
+      function stopSourceOnly() {
+        if (sourceNode) {
+          try {
+            sourceNode.stop();
+            sourceNode.disconnect();
+          } catch (_) {}
+          sourceNode = null;
+        }
+      }
+
+      function pausePlayback() {
+        if (!isPlaying) return;
+        pauseOffset = getCurrentPlaybackTime();
+        stopSourceOnly();
+        isPlaying = false;
+        playPauseBtn.textContent = "▶ Play";
+      }
+
+      function getCurrentPlaybackTime() {
+        if (!audioBuffer || duration <= 0) return 0;
+        if (!isPlaying) return pauseOffset;
+        const elapsed = audioCtx.currentTime - startTime;
+        return ((elapsed % duration) + duration) % duration;
+      }
+
+      function formatTime(sec) {
+        if (!isFinite(sec) || sec < 0) return "0:00";
+        const m = Math.floor(sec / 60);
+        const s = Math.floor(sec % 60);
+        return `${m}:${s.toString().padStart(2, "0")}`;
+      }
+
+      // Main animation loop
+      let lastFrameTimestamp = performance.now();
+
+      function render(nowMs) {
+        const dt = Math.min(0.05, (nowMs - lastFrameTimestamp) / 1000);
+        lastFrameTimestamp = nowMs;
+
+        const t = getCurrentPlaybackTime();
+
+        // Detect seamless loop wrap-around
+        if (isPlaying && duration > 0) {
+          const currentLoopCount = Math.floor((audioCtx.currentTime - startTime) / duration);
+          if (currentLoopCount !== lastLoopCount) {
+            lastLoopCount = currentLoopCount;
+            resetVisualArena();
+          }
+        }
+
+        // Update scrubber UI
+        if (duration > 0) {
+          seekSlider.value = Math.floor((t / duration) * 1000);
+          currentTimeLabel.textContent = formatTime(t);
+        }
+
+        // Interpolate square position along waypoints
+        let sqX = W * 0.5;
+        let sqY = H * 0.48;
+
+        if (waypoints.length >= 2) {
+          let segIdx = 0;
+          for (let i = 0; i < waypoints.length - 1; i++) {
+            if (t >= waypoints[i].time && t <= waypoints[i + 1].time) {
+              segIdx = i;
+              break;
+            }
+          }
+
+          // Trigger any newly crossed note collision waypoints
+          for (let i = lastProcessedHitIndex + 1; i <= segIdx; i++) {
+            const wp = waypoints[i];
+            if (wp && wp.wallRect) {
+              // Keep recent blue territory walls visible and fade older ones gradually
+              activeWalls.push({
+                ...wp.wallRect,
+                bornAt: t
+              });
+              if (activeWalls.length > 14) {
+                activeWalls.shift();
+              }
+
+              // Calculate impact edge point for particles
+              let px = wp.x;
+              let py = wp.y;
+              if (wp.hitSide === "left") px -= HALF;
+              if (wp.hitSide === "right") px += HALF;
+              if (wp.hitSide === "top") py -= HALF;
+              if (wp.hitSide === "bottom") py += HALF;
+
+              spawnImpactParticles(px, py, wp.hitSide, wp.isBurst, t);
+              hitFlash = 1.0;
+            }
+            lastProcessedHitIndex = i;
+          }
+
+          const p0 = waypoints[segIdx];
+          const p1 = waypoints[segIdx + 1];
+          const span = Math.max(0.0001, p1.time - p0.time);
+          const alpha = Math.max(0, Math.min(1, (t - p0.time) / span));
+
+          sqX = p0.x + (p1.x - p0.x) * alpha;
+          sqY = p0.y + (p1.y - p0.y) * alpha;
+        }
+
+        // Clear pure black background
+        ctx.fillStyle = "#000000";
+        ctx.fillRect(0, 0, W, H);
+
+        // Draw dynamic royal-blue territory wall blocks
+        for (let i = activeWalls.length - 1; i >= 0; i--) {
+          const wall = activeWalls[i];
+          const age = t - wall.bornAt;
+          if (age < 0 || age > 2.4) {
+            activeWalls.splice(i, 1);
+            continue;
+          }
+          const fade = age < 1.6 ? 1 : Math.max(0, 1 - (age - 1.6) / 0.8);
+          ctx.save();
+          ctx.globalAlpha = fade;
+          ctx.fillStyle = BLUE_COLOR;
+          ctx.fillRect(wall.x, wall.y, wall.w, wall.h);
+          ctx.restore();
+        }
+
+        // Draw subtle outer arena border frame in royal blue
+        ctx.strokeStyle = "rgba(0, 72, 255, 0.35)";
+        ctx.lineWidth = 4;
+        ctx.strokeRect(2, 2, W - 4, H - 4);
+
+        // Update & draw crisp rainbow pixel explosion squares
+        for (let i = particles.length - 1; i >= 0; i--) {
+          const p = particles[i];
+          const age = t - p.bornAt;
+          if (age < 0 || age >= p.life) {
+            particles.splice(i, 1);
+            continue;
+          }
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+          p.vx *= 0.94;
+          p.vy *= 0.94;
+
+          const alpha = 1 - age / p.life;
+          ctx.save();
+          ctx.globalAlpha = alpha;
+          ctx.fillStyle = p.color;
+          ctx.fillRect(Math.round(p.x - p.size / 2), Math.round(p.y - p.size / 2), p.size, p.size);
+          ctx.restore();
+        }
+
+        // Decay impact glow
+        hitFlash = Math.max(0, hitFlash - dt * 5.5);
+
+        // Draw hollow glowing yellow square
+        ctx.save();
+        ctx.shadowColor = YELLOW_COLOR;
+        ctx.shadowBlur = 14 + hitFlash * 18;
+        ctx.strokeStyle = YELLOW_COLOR;
+        ctx.lineWidth = 5;
+        ctx.strokeRect(
+          Math.round(sqX - HALF + 2.5),
+          Math.round(sqY - HALF + 2.5),
+          SQUARE_SIZE - 5,
+          SQUARE_SIZE - 5
+        );
+        ctx.restore();
+
+        requestAnimationFrame(render);
+      }
+
+      // Handle uploaded audio file (.mp3 / .wav)
+      async function loadAudioFile(file) {
+        if (!file) return;
+        ensureAudioContext();
+        const wasPlaying = isPlaying;
+        pausePlayback();
+
+        trackNameEl.textContent = file.name;
+        const arrayBuffer = await file.arrayBuffer();
+        audioBuffer = await audioCtx.decodeAudioData(arrayBuffer);
+        pauseOffset = 0;
+        rebuildFromBuffer();
+        startPlayback(0);
+      }
+
+      // Event Listeners
+      playPauseBtn.addEventListener("click", () => {
+        if (!audioBuffer) return;
+        if (isPlaying) {
+          pausePlayback();
+        } else {
+          startPlayback(pauseOffset);
+        }
+      });
+
+      restartBtn.addEventListener("click", () => {
+        if (!audioBuffer) return;
+        pauseOffset = 0;
+        resetVisualArena();
+        startPlayback(0);
+      });
+
+      audioInput.addEventListener("change", (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (file) loadAudioFile(file);
+      });
+
+      seekSlider.addEventListener("input", () => {
+        if (!audioBuffer || duration <= 0) return;
+        const targetTime = (Number(seekSlider.value) / 1000) * duration;
+        pauseOffset = targetTime;
+        resetVisualArena();
+        if (isPlaying) {
+          startPlayback(targetTime);
+        }
+      });
+
+      sensitivitySlider.addEventListener("input", () => {
+        if (!audioBuffer) return;
+        const currentPos = getCurrentPlaybackTime();
+        rebuildFromBuffer();
+        // Fast-forward wall state up to currentPos if mid-song
+        lastProcessedHitIndex = -1;
+        if (isPlaying) {
+          startPlayback(currentPos);
+        }
+      });
+
+      // Drag & drop support
+      ["dragenter", "dragover"].forEach((evt) => {
+        stageWrapper.addEventListener(evt, (e) => {
+          e.preventDefault();
+          stageWrapper.classList.add("dragover");
+        });
+      });
+
+      ["dragleave", "drop"].forEach((evt) => {
+        stageWrapper.addEventListener(evt, (e) => {
+          e.preventDefault();
+          stageWrapper.classList.remove("dragover");
+        });
+      });
+
+      stageWrapper.addEventListener("drop", (e) => {
+        const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+        if (file) loadAudioFile(file);
+      });
+
+      // Boot with built-in melody buffer
+      (async () => {
+        audioBuffer = await createBuiltInMelodyBuffer();
+        rebuildFromBuffer();
+        requestAnimationFrame(render);
+      })();
+    })();
+  </script>
+</body>
+</html>
