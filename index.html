@@ -26,7 +26,7 @@ input[type=file]{display:none}
 <div id="bar"><input id="sens" type="range" min="0" max="1" step=".01" value=".5" aria-label="Sensitivity"><button id="pp" aria-label="Play or pause">❚❚</button><label class="btn" aria-label="Choose another song">＋<input id="file2" type="file" accept=".mp3,.wav,audio/mpeg,audio/wav,audio/x-wav"></label></div>
 <script>
 const $=id=>document.getElementById(id),cv=$('c'),g=cv.getContext('2d');
-let AC,buf,src,t0=0,T=0,hits=[],walls=[],pts=[],dens=[],parts=[],idx=0,lastT=0,paused=false,ready=false;
+let AC,buf,src,t0=0,T=0,hits=[],pts=[],parts=[],idx=0,lastT=0,paused=false,ready=false;
 let F=null,PF=null,HOP=512,N=2048,SR=44100,cam={x:0,y:0,z:1},pulse=0,flashHue=50;
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
 const mulberry=a=>()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
@@ -61,54 +61,48 @@ function pick(sens){
   out.push({t,f,hue:Math.round(pc/12*360),pn:clamp(Math.log2(f/110)/4,0,1)})}
  return out}
 
-/* ---------- scene built from onsets ---------- */
-const H=11,gauss=()=>(Math.random()+Math.random()+Math.random()-1.5)*1.6;
-let V=340,zm=1.05;const CS=96,CH=360,key=(i,j)=>i*100003+j;let WG,PG,CK,contacts=[];
-function gadd(m,x0,y0,x1,y1,v){for(let i=Math.floor(x0/CS);i<=Math.floor(x1/CS);i++)for(let j=Math.floor(y0/CS);j<=Math.floor(y1/CS);j++){const k=key(i,j);let a=m.get(k);if(!a)m.set(k,a=[]);a.push(v)}}
-function gany(m,x0,y0,x1,y1,f){for(let i=Math.floor(x0/CS);i<=Math.floor(x1/CS);i++)for(let j=Math.floor(y0/CS);j<=Math.floor(y1/CS);j++){const a=m.get(key(i,j));if(a)for(const v of a)if(f(v))return true}return false}
-/* a wall may not touch other walls or sit on a path the square already flew */
-function wallOK(w,e=30){if(w.x-60<0&&w.x+w.w+60>0&&w.y-60<0&&w.y+w.h+60>0)return false;
- return!gany(WG,w.x-e,w.y-e,w.x+w.w+e,w.y+w.h+e,wi=>{const o=walls[wi];return o.x<w.x+w.w+e&&o.x+o.w>w.x-e&&o.y<w.y+w.h+e&&o.y+o.h>w.y-e})
-  &&!gany(PG,w.x-H,w.y-H,w.x+w.w+H,w.y+w.h+H,q=>q[0]>w.x-H&&q[0]<w.x+w.w+H&&q[1]>w.y-H&&q[1]<w.y+w.h+H)}
-function addWall(w,t){w.hue=Math.round(walls.length*137.508)%360;w.t=t;walls.push(w);gadd(WG,w.x,w.y,w.x+w.w,w.y+w.h,walls.length-1)}
-function ensure(x,y,rad){for(let i=Math.floor((x-rad)/CH);i<=Math.floor((x+rad)/CH);i++)for(let j=Math.floor((y-rad)/CH);j<=Math.floor((y+rad)/CH);j++){
- const k=key(i,j);if(CK.has(k))continue;CK.add(k);const r=mulberry(((i*73856093)^(j*19349663))>>>0);
- for(let a=0;a<9;a++){const w={w:30+r()*80,h:30+r()*80,x:i*CH+r()*CH,y:j*CH+r()*CH};if(wallOK(w))addWall(w,Infinity)}}}
-/* fly from (px,py) along (dx,dy) until the square's edge touches a wall */
-function cast(px,py,dx,dy,maxD){let best=null;
- gany(WG,Math.min(px,px+dx*maxD)-H,Math.min(py,py+dy*maxD)-H,Math.max(px,px+dx*maxD)+H,Math.max(py,py+dy*maxD)+H,wi=>{const w=walls[wi],X0=w.x-H,X1=w.x+w.w+H,Y0=w.y-H,Y1=w.y+w.h+H;let a0=-1e9,a1=1e9,b0=-1e9,b1=1e9;
-  if(Math.abs(dx)<1e-9){if(px<=X0||px>=X1)return false}else{a0=(X0-px)/dx;a1=(X1-px)/dx;if(a0>a1)[a0,a1]=[a1,a0]}
-  if(Math.abs(dy)<1e-9){if(py<=Y0||py>=Y1)return false}else{b0=(Y0-py)/dy;b1=(Y1-py)/dy;if(b0>b1)[b0,b1]=[b1,b0]}
-  const te=Math.max(a0,b0);if(te>Math.min(a1,b1)||te<=1e-4||te>maxD)return false;if(!best||te<best.t)best={t:te,axis:a0>b0?0:1,wi};return false});
- return best}
+/* ---------- world: a solid wall with a cave carved around the path (same idea as quasar098/midi-playground) ----------
+   The square moves in 45° diagonals at ONE constant speed. On every note one axis flips (a bounce). A small peg marks each bounce.
+   The map is found by simulating the path and backtracking whenever it would run into its own pegs. */
+const SQ=11,U=250,PW=7,PH=26,GC=64,gauss=()=>(Math.random()+Math.random()+Math.random()-1.5)*1.6;
+let caves=[],pegs=[],contacts=[];
+const hitR=(a,b)=>a[0]<b[2]-.5&&a[2]>b[0]+.5&&a[1]<b[3]-.5&&a[3]>b[1]+.5;
+function gAdd(m,r,id){for(let i=Math.floor(r[0]/GC);i<=Math.floor(r[2]/GC);i++)for(let j=Math.floor(r[1]/GC);j<=Math.floor(r[3]/GC);j++){const k=i*100003+j;let a=m.get(k);if(!a)m.set(k,a=[]);a.push(id)}}
+function gDel(m,r,id){for(let i=Math.floor(r[0]/GC);i<=Math.floor(r[2]/GC);i++)for(let j=Math.floor(r[1]/GC);j<=Math.floor(r[3]/GC);j++){const a=m.get(i*100003+j);if(a&&a[a.length-1]===id)a.pop()}}
+function gHit(m,arr,r){for(let i=Math.floor(r[0]/GC);i<=Math.floor(r[2]/GC);i++)for(let j=Math.floor(r[1]/GC);j<=Math.floor(r[3]/GC);j++){const a=m.get(i*100003+j);if(a)for(const id of a)if(hitR(arr[id],r))return true}return false}
+function gen(hs,rnd,limit){
+ const n=hs.length,SG=new Map(),PGm=new Map(),SR=[],PR=[],st=[];let steps=0,d=0;
+ const ord=o=>rnd()<.18?[o[1],o[0]]:o;
+ st[0]={x:0,y:0,sx:rnd()<.5?-1:1,sy:rnd()<.5?-1:1,tp:0,opts:[0,1],oi:0,chk:0};
+ while(d<n){
+  if(++steps>limit)return null;
+  const S=st[d],t=hs[d].t,dt=t-S.tp,ex=S.x+S.sx*U*dt,ey=S.y+S.sy*U*dt;
+  const seg=[Math.min(S.x,ex)-SQ,Math.min(S.y,ey)-SQ,Math.max(S.x,ex)+SQ,Math.max(S.y,ey)+SQ];
+  if(!S.chk){S.chk=1;S.segOK=!gHit(PGm,PR,seg)} /* this flight may not run into an earlier peg */
+  let done=false;
+  if(S.segOK)for(let oi=S.oi;oi<2&&!done;oi++){
+   const a=S.opts[oi],sg=a===0?S.sx:S.sy;
+   const peg=a===0?[sg>0?ex+SQ:ex-SQ-PW,ey-PH/2,sg>0?ex+SQ+PW:ex-SQ,ey+PH/2]:[ex-PH/2,sg>0?ey+SQ:ey-SQ-PW,ex+PH/2,sg>0?ey+SQ+PW:ey-SQ];
+   if(gHit(SG,SR,peg)||hitR(peg,seg))continue; /* a peg may not sit inside the cave the square already flew through */
+   SR[d]=seg;PR[d]=peg;gAdd(SG,seg,d);gAdd(PGm,peg,d);S.co=oi;S.oi=oi+1;S.a=a;S.sg=sg;
+   st[d+1]={x:ex,y:ey,sx:a===0?-S.sx:S.sx,sy:a===1?-S.sy:S.sy,tp:t,opts:ord(S.opts),oi:0,chk:0};done=true}
+  if(done)d++;else{if(d===0)return null;d--;gDel(SG,SR[d],d);gDel(PGm,PR[d],d)} /* dead end: back up and try the other axis */
+ }
+ return{st,SR,PR}}
 function build(){
- /* one constant speed for the whole song: faster only if the notes are so quick that each hop needs more room */
- const gp=hits.map((h,i)=>h.t-(i?hits[i-1].t:0)).sort((a,b)=>a-b),g25=gp[Math.floor(gp.length*.25)]||.3;V=clamp(120/g25,340,2400);zm=1.05*clamp(Math.sqrt(340/V),.42,1);
- const r=mulberry(7);pts=[{t:0,x:0,y:0}];walls=[];contacts=[];WG=new Map();PG=new Map();CK=new Set();const vis=new Set();let nx=0,ny=0;gadd(PG,0,0,0,0,[0,0]);
- hits.forEach(h=>{
-  const p=pts[pts.length-1],maxD=Math.min(V*(h.t-p.t),520);
-  const rc=contacts.slice(-12);let ex=0,ey=0;if(rc.length){ex=p.x-rc.reduce((a,c)=>a+c.cx,0)/rc.length;ey=p.y-rc.reduce((a,c)=>a+c.cy,0)/rc.length}
-  const na=(nx||ny)?Math.atan2(ny,nx):0,cone=(nx||ny)?2.7:6.2832,ou=Math.hypot(ex,ey)||1;let pk=null;
-  const LA=Math.max(320,maxD+60); /* look ahead: prefer directions with lots of open space so it never boxes itself in */
-  const cands=Array.from({length:200},()=>{const an=na+(r()-.5)*cone,dx=Math.cos(an),dy=Math.sin(an),cf=cast(p.x,p.y,dx,dy,LA),fr=cf?cf.t:LA;
-   return{an,fr,s:(dx*ex+dy*ey)/ou+1.4*fr/LA+r()*.6}}).sort((u,v)=>v.s-u.s);
-  for(let pass=0;pass<2&&!pk;pass++)for(let a=0;a<cands.length&&!pk;a++){const an=cands[a].an,dx=Math.cos(an),dy=Math.sin(an);
-   if(pass===0&&cands[a].fr<26)continue; /* pass 0: only flights that cross no wall (a blocked direction just hops less far). pass 1 is a last resort that almost never runs */
-   const lim=pass===0?cands[a].fr-14:1e9,D0=maxD*(a<60?.85+.15*r():.3+.7*r()),hz=Math.abs(dx)>Math.abs(dy),sg=Math.sign(hz?dx:dy)||1;
-   for(const df of[1,.65,.4]){if(pk)break;const D=Math.max(12,Math.min(lim,D0*df)),x=p.x+dx*D,y=p.y+dy*D;let w=null;
-    for(let b=0;b<10&&!w;b++){const k=clamp(D/200,.3,.8)*(1-b*.075),tw=Math.max(14,(30+r()*70)*k),sp=Math.max(22,(40+r()*110)*k),off=(r()-.5)*sp*.6;
-     const c2=hz?{x:sg>0?x+H:x-H-tw,y:y-sp/2+off,w:tw,h:sp}:{x:x-sp/2+off,y:sg>0?y+H:y-H-tw,w:sp,h:tw};if(wallOK(c2,1))w=c2}
-    if(w){addWall(w,h.t);pk={t:D,dx,dy,axis:hz?0:1,wi:walls.length-1,g:pass}}}}
-  if(!pk){const dx=Math.cos(na),dy=Math.sin(na),D=Math.max(12,Math.min(maxD,40)),x=p.x+dx*D,y=p.y+dy*D,hz=Math.abs(dx)>Math.abs(dy),sg=Math.sign(hz?dx:dy)||1,tw=18,sp=36;
-   const w=hz?{x:sg>0?x+H:x-H-tw,y:y-sp/2,w:tw,h:sp}:{x:x-sp/2,y:sg>0?y+H:y-H-tw,w:sp,h:tw};w.f=1;addWall(w,h.t);pk={t:D,dx,dy,axis:hz?0:1,wi:walls.length-1,g:2}}
-  const x=p.x+pk.dx*pk.t,y=p.y+pk.dy*pk.t,ax=pk.axis===0,sg=ax?(pk.dx>0?-1:1):(pk.dy>0?-1:1),cx=ax?sg:0,cy=ax?0:sg;
-  if(pk.wi>=0){vis.add(pk.wi);if(walls[pk.wi].t===Infinity)walls[pk.wi].t=h.t}
-  const td=Math.max(p.t,h.t-pk.t/V);if(td>p.t+.002)pts.push({t:td,x:p.x,y:p.y}); /* wait at the wall, then fly at constant speed */
-  pts.push({t:h.t,x,y});contacts.push({cx:x-cx*H,cy:y-cy*H,nx:cx,ny:cy,hue:pk.wi>=0?walls[pk.wi].hue:h.hue,wi:pk.wi,g:pk.g});nx=cx;ny=cy;
-  const L=Math.hypot(x-p.x,y-p.y),m=Math.ceil(L/6)||1;for(let q=0;q<=m;q++){const px=p.x+(x-p.x)*q/m,py=p.y+(y-p.y)*q/m;gadd(PG,px,py,px,py,[px,py])}});
- const e=pts[pts.length-1];pts.push({t:T,x:e.x,y:e.y});
- pts.forEach(q=>ensure(q.x,q.y,420)); /* untouched decoration, only near the path and added last so it never blocks it */
- reset(true)}
+ const raw=hits;let g=null,hs=null;
+ for(const minGap of[.1,.14,.2,.3,.45]){let lt=0;hs=[];for(const h of raw)if(h.t-lt>=minGap){hs.push(h);lt=h.t}
+  if(T-lt>=minGap+.02)hs.push({t:T-.02,f:440,hue:200}); /* closing hit at the loop point so it never has to stop */
+  SEED=(hs.length*7919+Math.round(T*1000))>>>0;g=gen(hs,mulberry(SEED),60000+400*hs.length);if(g)break}
+ if(!g)return false;
+ hits=hs;pts=[{t:0,x:0,y:0}];caves=[];pegs=[];contacts=[];
+ hs.forEach((h,i)=>{const S=g.st[i],N=g.st[i+1],hue=Math.round(i*137.508)%360,ax=S.a===0;
+  pts.push({t:h.t,x:N.x,y:N.y});caves.push({r:g.SR[i],t:h.t,hue});
+  pegs.push({r:g.PR[i],t:h.t,hue});contacts.push({cx:ax?N.x+S.sg*SQ:N.x,cy:ax?N.y:N.y+S.sg*SQ,nx:ax?-S.sg:0,ny:ax?0:-S.sg,hue})});
+ const L=g.st[hs.length],e=pts[pts.length-1],dt=Math.max(0,T-e.t),fx=L.x+L.sx*U*dt,fy=L.y+L.sy*U*dt; /* keep flying to the end */
+ pts.push({t:T,x:fx,y:fy});caves.push({r:[Math.min(L.x,fx)-SQ,Math.min(L.y,fy)-SQ,Math.max(L.x,fx)+SQ,Math.max(L.y,fy)+SQ],t:Infinity,hue:200});
+ reset(true);return true}
+let SEED=7;
 function reset(hard){parts=[];idx=0;lastT=0;pulse=0;if(hard)cam={x:0,y:0,z:1}}
 function posAt(t){let j=0,lo=0,hi=pts.length-2;while(lo<=hi){const m=(lo+hi)>>1;if(pts[m].t<=t){j=m;lo=m+1}else hi=m-1}
  const a=pts[j],b=pts[j+1],u=clamp((t-a.t)/Math.max(1e-3,b.t-a.t),0,1);return{x:a.x+(b.x-a.x)*u,y:a.y+(b.y-a.y)*u}}
@@ -130,7 +124,7 @@ async function load(file){
   msg.textContent='Finding the notes…';await new Promise(r=>setTimeout(r,30));
   analyze(buf);hits=pick(+$('sens').value);
   if(hits.length<2){msg.textContent='Couldn’t find enough notes. Try another file.';return}
-  ready=true;build();play();$('drop').classList.add('hide');$('bar').classList.add('on');msg.textContent=''
+  if(!build()){msg.textContent='Couldn’t build a layout for this song. Try lowering the sensitivity.';return}ready=true;play();$('drop').classList.add('hide');$('bar').classList.add('on');msg.textContent=''
  }catch(e){msg.textContent='Couldn’t read that file. Try an .mp3 or .wav.';console.error(e)}}
 $('file').onchange=e=>load(e.target.files[0]);$('file2').onchange=e=>load(e.target.files[0]);
 $('sens').oninput=()=>{if(!F)return;hits=pick(+$('sens').value);build()};
@@ -151,25 +145,29 @@ function frame(now){
   while(idx<hits.length&&hits[idx].t<=t){fire(idx);idx++}
   const p=posAt(t),k=1-Math.exp(-8*dt);
   cam.x+=(p.x-cam.x)*k;cam.y+=(p.y-cam.y)*k;
-  cam.z=zm;
-  const s=Math.min(W,Hh)/520*cam.z,X=x=>Math.round((x-cam.x)*s+W/2),Y=y=>Math.round((y-cam.y)*s+Hh/2);
-  const vw=[];for(let i=0;i<walls.length;i++){const w=walls[i],x0=X(w.x),y0=Y(w.y),x1=X(w.x+w.w),y1=Y(w.y+w.h);
-   if(x1<-40||y1<-40||x0>W+40||y0>Hh+40)continue;vw.push(w,x0,y0,x1-x0,y1-y0)}
+  const s=Math.min(W,Hh)/330,X=x=>Math.round((x-cam.x)*s+W/2),Y=y=>Math.round((y-cam.y)*s+Hh/2);
+  /* solid wall everywhere */
+  g.fillStyle='#0a3fe0';g.fillRect(0,0,W,Hh);
+  const vc=[];for(const c of caves){const x0=X(c.r[0]),y0=Y(c.r[1]),x1=X(c.r[2]),y1=Y(c.r[3]);if(x1<-60||y1<-60||x0>W+60||y0>Hh+60)continue;vc.push(c,x0,y0,x1-x0,y1-y0)}
+  /* glow along the wall edges (drawn first, so the black cave covers any glow that would show inside it) */
   g.globalCompositeOperation='lighter';
-  for(let i=0;i<vw.length;i+=5){const w=vw[i],lit=t>=w.t,fl=lit?Math.exp(-5*(t-w.t)):0;g.fillStyle=`hsl(${w.hue},100%,50%)`;
-   for(let k=3;k>=1;k--){g.globalAlpha=(lit?.07:.035)+fl*.06;const e=k*6*s;g.fillRect(vw[i+1]-e,vw[i+2]-e,vw[i+3]+2*e,vw[i+4]+2*e)}}
-  g.globalCompositeOperation='source-over';
-  for(let i=0;i<vw.length;i+=5){const w=vw[i],x0=vw[i+1],y0=vw[i+2],ww=vw[i+3],hh=vw[i+4],lit=t>=w.t,fl=lit?Math.exp(-5*(t-w.t)):0;
-   g.globalAlpha=1;g.fillStyle=`hsl(${w.hue},100%,${lit?50+fl*30:34}%)`;g.fillRect(x0,y0,ww,hh);
-   g.strokeStyle=`hsl(${w.hue},100%,${lit?80:62}%)`;g.lineWidth=Math.max(1,1.5*s);g.strokeRect(x0+.5,y0+.5,ww-1,hh-1)}
+  for(let i=0;i<vc.length;i+=5){const c=vc[i],lit=t>=c.t,fl=lit?Math.exp(-4*(t-c.t)):0;g.strokeStyle=lit?`hsl(${c.hue},100%,60%)`:'#3f7bff';
+   for(const[w,a]of[[18,.05],[10,.09],[4,.2]]){g.globalAlpha=Math.min(1,a*(lit?1.8:1)+fl*a*5);g.lineWidth=w*s;g.strokeRect(vc[i+1],vc[i+2],vc[i+3],vc[i+4])}}
+  g.globalCompositeOperation='source-over';g.globalAlpha=1;g.fillStyle='#000';
+  for(let i=0;i<vc.length;i+=5)g.fillRect(vc[i+1],vc[i+2],vc[i+3],vc[i+4]);
+  /* pegs: the small glowing marker where each bounce happens */
+  for(const q of pegs){const x0=X(q.r[0]),y0=Y(q.r[1]),x1=X(q.r[2]),y1=Y(q.r[3]);if(x1<-30||y1<-30||x0>W+30||y0>Hh+30)continue;
+   const lit=t>=q.t,fl=lit?Math.exp(-5*(t-q.t)):0,ww=Math.max(2,x1-x0),hh=Math.max(2,y1-y0);
+   g.globalCompositeOperation='lighter';g.fillStyle=`hsl(${q.hue},100%,55%)`;
+   for(let k2=3;k2>=1;k2--){g.globalAlpha=(lit?.12:.07)+fl*.1;const e=k2*4*s;g.fillRect(x0-e,y0-e,ww+2*e,hh+2*e)}
+   g.globalCompositeOperation='source-over';g.globalAlpha=1;g.fillStyle=`hsl(${q.hue},100%,${lit?62+fl*25:46}%)`;g.fillRect(x0,y0,ww,hh)}
   for(let i=parts.length-1;i>=0;i--){const q=parts[i];q.age+=dt;if(q.age>=q.life){parts[i]=parts[parts.length-1];parts.pop();continue}
    const d=Math.exp(-3*dt);q.vx*=d;q.vy*=d;q.x+=q.vx*dt;q.y+=q.vy*dt;q.a=Math.pow(1-q.age/q.life,.8);q.z=Math.max(1,Math.round(q.s*s))}
   g.globalCompositeOperation='lighter';
   for(const q of parts){g.globalAlpha=q.a*.13;g.fillStyle=`hsl(${q.hue},100%,55%)`;g.fillRect(X(q.x)-q.z,Y(q.y)-q.z,q.z*3,q.z*3)}
   g.globalCompositeOperation='source-over';
   for(const q of parts){g.globalAlpha=q.a;g.fillStyle=`hsl(${q.hue},100%,${50+16*Math.max(0,1-q.age*5)}%)`;g.fillRect(X(q.x),Y(q.y),q.z,q.z)}
-  g.globalAlpha=1;
-  g.globalCompositeOperation='source-over';pulse*=Math.exp(-7*dt);
+  g.globalAlpha=1;pulse*=Math.exp(-7*dt);
   const sq=22*s,cx=W/2+(p.x-cam.x)*s,cy=Hh/2+(p.y-cam.y)*s;
   g.save();g.shadowColor=`hsl(${pulse>.05?flashHue:50},100%,60%)`;g.shadowBlur=16+pulse*44;g.strokeStyle='#ffe53b';g.lineWidth=Math.max(1.5,s*(1.2+pulse*4));
   if(pulse>.05){g.fillStyle=`rgba(255,240,150,${pulse*.6})`;g.fillRect(cx-sq/2,cy-sq/2,sq,sq)}
