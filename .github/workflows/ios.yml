@@ -1,0 +1,25 @@
+name: iOS port
+on:
+  push:
+    branches: [ios-native-port]
+    paths: ['ios/**', 'tests/**', 'index.html', '.github/workflows/ios.yml']
+  workflow_dispatch:
+
+jobs:
+  core:
+    name: SMLCore parity (Swift vs the real web script)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Web-side checks and golden files are reproducible
+        run: |
+          node tests/v8sort-check.js
+          node tests/golden.js
+          git diff --exit-code tests/golden
+      - name: Swift version
+        run: swift --version
+      - name: swift test (RNG, V8 sort order, layout parity, invariants, detector)
+        working-directory: ios
+        run: swift test 2>&1 | tail -n 80

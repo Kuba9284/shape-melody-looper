@@ -1,0 +1,116 @@
+import Foundation
+
+/// Same keys, defaults and ranges as the web `DEF` / `CFG`, so settings JSON can move between the two (plan section 14).
+/// Decoding merges over defaults, so old or partial saves keep working (web: `Object.assign(S, saved)`).
+public struct Settings: Codable, Equatable {
+    public var speed = 250.0, size = 22.0, helpers = 2.0, gap = 0.1, turn = 18.0, sens = 0.5
+    public var zoom = 1.0, glow = 1.0, parts = 1.0
+    public var wall = "blue", pegs = "rainbow", frame = "fill"
+    public var res = 2.0, vol = 1.0
+    public var inst = ""
+    public var wallTex = "plain", floorTex = "black", cube = "outline"
+    public init() {}
+
+    enum CodingKeys: String, CodingKey {
+        case speed, size, helpers, gap, turn, sens, zoom, glow, parts, wall, pegs, frame, res, vol, inst, wallTex, floorTex, cube
+    }
+
+    public init(from decoder: Decoder) throws {
+        self.init()
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        func num(_ k: CodingKeys, _ v: inout Double) { if let x = try? c.decodeIfPresent(Double.self, forKey: k) { v = x } }
+        func str(_ k: CodingKeys, _ v: inout String) { if let x = try? c.decodeIfPresent(String.self, forKey: k) { v = x } }
+        num(.speed, &speed); num(.size, &size); num(.helpers, &helpers); num(.gap, &gap); num(.turn, &turn); num(.sens, &sens)
+        num(.zoom, &zoom); num(.glow, &glow); num(.parts, &parts); num(.res, &res); num(.vol, &vol)
+        str(.wall, &wall); str(.pegs, &pegs); str(.frame, &frame); str(.inst, &inst)
+        str(.wallTex, &wallTex); str(.floorTex, &floorTex); str(.cube, &cube)
+    }
+
+    public var theme: Theme { Theme.all[wall] ?? Theme.all["blue"]! }
+}
+
+/// `TH` in the web version: [wall color, edge glow color].
+public struct Theme {
+    public let wall: String, edge: String
+    public static let all: [String: Theme] = [
+        "blue": Theme(wall: "#0a3fe0", edge: "#3f7bff"),
+        "purple": Theme(wall: "#4a1fc9", edge: "#a07bff"),
+        "green": Theme(wall: "#0b8a45", edge: "#3fe08a"),
+        "red": Theme(wall: "#b81d2a", edge: "#ff6b6b"),
+        "dark": Theme(wall: "#1c1c24", edge: "#6a6a80"),
+    ]
+}
+
+public enum SettingValue: Equatable {
+    case number(Double), string(String)
+}
+
+/// Declarative description of the settings UI: a 1:1 copy of the web `CFG` array (minus the YouTube section,
+/// which is not shipped in the native build; the `inst` key is still read and written for settings import/export).
+public enum SettingRow {
+    case section(String)
+    case range(key: String, label: String, min: Double, max: Double, step: Double, rebuilds: Bool, format: (Double) -> String)
+    case options(key: String, label: String, options: [(String, SettingValue)], rebuilds: Bool)
+    case customImage(label: String)
+}
+
+public enum SettingsSchema {
+    static func n(_ v: Double) -> String { v == v.rounded() ? String(Int(v)) : String(v) }
+    static func pct(_ v: Double) -> String { String(Int(jsRound(v * 100))) + "%" }
+
+    public static let rows: [SettingRow] = [
+        .section("Gameplay"),
+        .range(key: "speed", label: "Cube speed", min: 120, max: 420, step: 10, rebuilds: true, format: n),
+        .range(key: "size", label: "Cube size", min: 14, max: 40, step: 2, rebuilds: true, format: n),
+        .range(key: "helpers", label: "Helper mini-cubes (for fast songs)", min: 0, max: 4, step: 1, rebuilds: true, format: { $0 != 0 ? n($0) : "Off" }),
+        .range(key: "gap", label: "Minimum note spacing", min: 0.06, max: 0.3, step: 0.01, rebuilds: true, format: { String(Int(jsRound($0 * 1000))) + " ms" }),
+        .range(key: "turn", label: "Direction changes", min: 0, max: 60, step: 1, rebuilds: true, format: { n($0) + "%" }),
+        .range(key: "sens", label: "Note sensitivity", min: 0, max: 1, step: 0.01, rebuilds: true, format: pct),
+        .section("Look"),
+        .range(key: "zoom", label: "Zoom", min: 0.6, max: 2, step: 0.05, rebuilds: false, format: pct),
+        .options(key: "wall", label: "Wall color", options: [("Blue", .string("blue")), ("Purple", .string("purple")), ("Green", .string("green")), ("Red", .string("red")), ("Dark", .string("dark"))], rebuilds: false),
+        .options(key: "pegs", label: "Peg colors", options: [("Rainbow", .string("rainbow")), ("By pitch", .string("pitch")), ("Yellow", .string("mono"))], rebuilds: false),
+        .options(key: "cube", label: "Cube style", options: [("Outline", .string("outline")), ("Solid", .string("solid")), ("Glass", .string("glass"))], rebuilds: false),
+        .section("Textures"),
+        .options(key: "wallTex", label: "Wall texture", options: [("Plain", .string("plain")), ("Bricks", .string("bricks")), ("Tiles", .string("tiles")), ("Dots", .string("dots")), ("Stripes", .string("stripes")), ("Stone", .string("stone")), ("My image", .string("custom"))], rebuilds: false),
+        .customImage(label: "Your own wall image"),
+        .options(key: "floorTex", label: "Cave floor", options: [("Black", .string("black")), ("Grid", .string("grid")), ("Dots", .string("dots")), ("Stars", .string("stars"))], rebuilds: false),
+        .section("Display"),
+        .options(key: "glow", label: "Glow", options: [("Off", .number(0)), ("On", .number(1)), ("Max", .number(2))], rebuilds: false),
+        .options(key: "parts", label: "Particles", options: [("Off", .number(0)), ("Low", .number(0.5)), ("Normal", .number(1)), ("Lots", .number(2))], rebuilds: false),
+        .options(key: "frame", label: "Screen shape", options: [("Full screen", .string("fill")), ("Square 1:1", .string("sq"))], rebuilds: false),
+        .options(key: "res", label: "Sharpness", options: [("Battery saver", .number(1)), ("Normal", .number(1.5)), ("Crisp", .number(2))], rebuilds: false),
+        .section("Audio"),
+        .range(key: "vol", label: "Volume", min: 0, max: 1, step: 0.05, rebuilds: false, format: pct),
+    ]
+}
+
+extension Settings {
+    /// Generic key access for the settings UI (keys match the web).
+    public subscript(key: String) -> SettingValue {
+        get {
+            switch key {
+            case "speed": return .number(speed); case "size": return .number(size); case "helpers": return .number(helpers)
+            case "gap": return .number(gap); case "turn": return .number(turn); case "sens": return .number(sens)
+            case "zoom": return .number(zoom); case "glow": return .number(glow); case "parts": return .number(parts)
+            case "res": return .number(res); case "vol": return .number(vol)
+            case "wall": return .string(wall); case "pegs": return .string(pegs); case "frame": return .string(frame)
+            case "inst": return .string(inst); case "wallTex": return .string(wallTex); case "floorTex": return .string(floorTex)
+            case "cube": return .string(cube)
+            default: return .number(0)
+            }
+        }
+        set {
+            switch (key, newValue) {
+            case ("speed", .number(let v)): speed = v; case ("size", .number(let v)): size = v; case ("helpers", .number(let v)): helpers = v
+            case ("gap", .number(let v)): gap = v; case ("turn", .number(let v)): turn = v; case ("sens", .number(let v)): sens = v
+            case ("zoom", .number(let v)): zoom = v; case ("glow", .number(let v)): glow = v; case ("parts", .number(let v)): parts = v
+            case ("res", .number(let v)): res = v; case ("vol", .number(let v)): vol = v
+            case ("wall", .string(let v)): wall = v; case ("pegs", .string(let v)): pegs = v; case ("frame", .string(let v)): frame = v
+            case ("inst", .string(let v)): inst = v; case ("wallTex", .string(let v)): wallTex = v; case ("floorTex", .string(let v)): floorTex = v
+            case ("cube", .string(let v)): cube = v
+            default: break
+            }
+        }
+    }
+}
