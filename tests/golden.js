@@ -75,7 +75,7 @@ for (const [name, seed, n, a, b, over] of CASES) {
 }
 
 // ---- extra vectors for unit-level parity (RNG, V8 sort draw order, detector) ----
-const rngVectors = [0, 1, 7, 501657, 2147483648, 4294967295].map(seed => { const r = out.mulberry(seed); return { seed, values: Array.from({ length: 24 }, () => r()) } });
+const rngVectors = [0, 1, 7, 501657, 2147483648, 4294967295].map(seed => { const r = out.mulberry(seed); const values = Array.from({ length: 24 }, () => r()); return { seed, values, ints: values.map(v => v * 4294967296) } });
 fs.writeFileSync(path.join(__dirname, 'golden', '_rng.json'), JSON.stringify(rngVectors));
 
 const sortVectors = [];

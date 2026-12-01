@@ -20,8 +20,10 @@ final class ParityTests: XCTestCase {
     func testMulberryMatchesWeb() throws {
         for v in arr(try load("_rng.json")) {
             let o = obj(v), seed = UInt32(d(o["seed"])), r = Mulberry(seed: seed)
-            for (i, expected) in arr(o["values"]).enumerated() {
-                XCTAssertEqual(r.next(), d(expected), "seed \(seed) draw \(i)")
+            // Integer-exact: the generator output is k / 2^32, so compare k. (Decimal parsing in JSONSerialization can be
+            // off by 1 ulp, so comparing the printed doubles would test Foundation, not the RNG.)
+            for (i, expected) in arr(o["ints"]).enumerated() {
+                XCTAssertEqual(UInt32(r.next() * 4294967296.0), UInt32(d(expected)), "seed \(seed) draw \(i)")
             }
         }
     }
@@ -90,6 +92,16 @@ final class ParityTests: XCTestCase {
                 XCTAssertTrue(near(e.t, d(o["t"])) && near(e.cx, d(o["cx"])) && near(e.cy, d(o["cy"])) && near(e.nx, d(o["nx"])) && near(e.ny, d(o["ny"])), "\(c.name) ev \(i)")
             }
         }
+    }
+
+    func testLayoutParityIsNotVacuous() throws {
+        var events = 0, helpers = 0
+        for c in try loadCases() {
+            let L = LayoutGenerator(notes: c.notes, duration: c.T, settings: c.settings).build()!
+            events += L.events.count; helpers += L.actors.count - 1
+        }
+        XCTAssertGreaterThan(events, 1500, "corpus should exercise >1500 bounces")
+        XCTAssertGreaterThan(helpers, 20, "corpus should exercise helper cubes")
     }
 
     func compareBlock(_ b: Block, _ o: [String: Any], _ label: String) {

@@ -22,4 +22,5 @@ jobs:
         run: swift --version
       - name: swift test (RNG, V8 sort order, layout parity, invariants, detector)
         working-directory: ios
-        run: swift test 2>&1 | tail -n 80
+        shell: bash   # bash with -eo pipefail: a failing `swift test` must fail the job, not be hidden by `tail`
+        run: swift test 2>&1 | tail -n 150
