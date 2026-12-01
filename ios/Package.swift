@@ -5,7 +5,7 @@
 import PackageDescription
 
 let package = Package(
-    name: "ShapeMelody",
+    name: "ShapeMelodyCore",
     platforms: [.iOS(.v17), .macOS(.v14)],
     products: [.library(name: "SMLCore", targets: ["SMLCore"])],
     targets: [

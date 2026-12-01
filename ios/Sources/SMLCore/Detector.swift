@@ -47,8 +47,20 @@ public enum Detector {
         }
     }
 
-    /// Heavy step, once per song. Independent of settings.
+    /// Convenience for tests and small inputs (copies the channels).
     public static func analyze(channels: [[Float]], sampleRate SR: Double, progress: ((Double) -> Void)? = nil) -> Analysis {
+        let ptrs = channels.map { c -> UnsafeMutableBufferPointer<Float> in
+            let p = UnsafeMutableBufferPointer<Float>.allocate(capacity: c.count)
+            _ = p.initialize(from: c)
+            return p
+        }
+        defer { ptrs.forEach { $0.deallocate() } }
+        return analyze(pointers: ptrs.map { UnsafeBufferPointer($0) }, sampleRate: SR, progress: progress)
+    }
+
+    /// Heavy step, once per song. Independent of settings. Reads the decoded channels in place (no copy), so a
+    /// 12-minute stereo song is not duplicated in memory.
+    public static func analyze(pointers channels: [UnsafeBufferPointer<Float>], sampleRate SR: Double, progress: ((Double) -> Void)? = nil) -> Analysis {
         let L = channels.first?.count ?? 0, ch = Double(channels.count)
         var m = [Float](repeating: 0, count: L)
         for c in channels { for i in 0..<L { m[i] = Float(Double(m[i]) + Double(c[i]) / ch) } }

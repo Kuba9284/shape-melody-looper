@@ -70,6 +70,9 @@ public struct HitEvent {
     public var actor: Int
     public var hue: Int
     public var cx: Double, cy: Double, nx: Double, ny: Double
+    /// Native-only (drive haptics); never part of layout parity.
+    public var strength: Double = 0.8
+    public var freq: Double = 440
 }
 
 public struct Layout {
@@ -92,3 +95,14 @@ public func posAt(_ pts: [PathPoint], _ t: Double) -> (x: Double, y: Double) {
     let u = clamp((t - a.t) / max(1e-3, b.t - a.t), 0, 1)
     return (a.x + (b.x - a.x) * u, a.y + (b.y - a.y) * u)
 }
+
+// Layouts are built on a background task and handed to the main actor once, then only read (animation state on
+// `Actor` is touched from the render loop alone), so crossing isolation boundaries is safe in practice.
+extension Rect: @unchecked Sendable {}
+extension Note: @unchecked Sendable {}
+extension Block: @unchecked Sendable {}
+extension HitEvent: @unchecked Sendable {}
+extension Layout: @unchecked Sendable {}
+extension Actor: @unchecked Sendable {}
+extension GenNode: @unchecked Sendable {}
+extension PathPoint: @unchecked Sendable {}

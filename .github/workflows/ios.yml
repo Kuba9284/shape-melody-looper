@@ -5,6 +5,9 @@ on:
     paths: ['ios/**', 'tests/**', 'index.html', '.github/workflows/ios.yml']
   workflow_dispatch:
 
+permissions:
+  contents: write   # only used to refresh the rolling "ios-latest" pre-release that carries the .ipa
+
 jobs:
   core:
     name: SMLCore parity (Swift vs the real web script)
@@ -20,7 +23,56 @@ jobs:
           git diff --exit-code tests/golden
       - name: Swift version
         run: swift --version
-      - name: swift test (RNG, V8 sort order, layout parity, invariants, detector)
+      - name: swift test (RNG, V8 sort order, layout parity, invariants, detector, demo)
         working-directory: ios
-        shell: bash   # bash with -eo pipefail: a failing `swift test` must fail the job, not be hidden by `tail`
+        shell: bash   # bash runs with -eo pipefail: a failing `swift test` must fail the job, not be hidden by `tail`
         run: swift test 2>&1 | tail -n 150
+
+  ipa:
+    name: Unsigned .ipa
+    needs: core
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate Xcode project
+        working-directory: ios
+        run: xcodegen generate
+      - name: Build for device, without code signing
+        working-directory: ios
+        shell: bash
+        run: |
+          xcodebuild -project ShapeMelody.xcodeproj -scheme ShapeMelody \
+            -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build 2>&1 | tail -n 120
+      - name: Package ShapeMelody-unsigned.ipa
+        working-directory: ios
+        shell: bash
+        run: |
+          APP=build/Build/Products/Release-iphoneos/ShapeMelody.app
+          test -d "$APP" || { echo "no .app produced"; exit 1; }
+          rm -rf Payload && mkdir Payload && cp -R "$APP" Payload/
+          # an unsigned build must really be unsigned, so tools like Sideloadly/AltStore/TrollStore can sign it themselves
+          codesign -d "Payload/ShapeMelody.app" 2>&1 | head -3 || true
+          zip -qry ShapeMelody-unsigned.ipa Payload
+          ls -la ShapeMelody-unsigned.ipa
+          unzip -l ShapeMelody-unsigned.ipa | sed -n '1,12p'
+          plutil -p Payload/ShapeMelody.app/Info.plist | grep -E "CFBundleIdentifier|MinimumOSVersion|UIBackgroundModes|CFBundleExecutable"
+          lipo -info Payload/ShapeMelody.app/ShapeMelody
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ShapeMelody-unsigned-ipa
+          path: ios/ShapeMelody-unsigned.ipa
+          if-no-files-found: error
+      - name: Publish to the rolling ios-latest pre-release
+        if: github.ref == 'refs/heads/ios-native-port'
+        env: { GH_TOKEN: '${{ github.token }}' }
+        shell: bash
+        run: |
+          gh release delete ios-latest --cleanup-tag --yes 2>/dev/null || true
+          gh release create ios-latest ios/ShapeMelody-unsigned.ipa --prerelease --target "$GITHUB_SHA" \
+            --title "Shape Melody iOS (unsigned build of ${GITHUB_SHA::7})" \
+            --notes "Unsigned .ipa built by CI from ${GITHUB_SHA}. Not tested on a real device. Sign it yourself (Sideloadly, AltStore, TrollStore, or your own certificate) to install."

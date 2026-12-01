@@ -180,4 +180,22 @@ final class ParityTests: XCTestCase {
         XCTAssertEqual(s.speed, 300); XCTAssertEqual(s.wall, "red"); XCTAssertEqual(s.size, 22); XCTAssertEqual(s.helpers, 2)
         XCTAssertEqual(Settings(), try JSONDecoder().decode(Settings.self, from: Data("{}".utf8)))
     }
+
+    // MARK: demo song end-to-end (decode-free): synth -> analyze -> pick -> build
+
+    func testDemoSongProducesPlayableLayout() throws {
+        let samples = Demo.make()
+        XCTAssertEqual(samples.count, 705_600)
+        XCTAssertGreaterThan(samples.map { abs($0) }.max()!, 0.05, "demo is audible")
+        XCTAssertLessThan(samples.map { abs($0) }.max()!, 2.0, "demo does not blow up")
+        let A = Detector.analyze(channels: [samples], sampleRate: Demo.sampleRate)
+        let notes = Detector.pick(A, sens: 0.5, duration: Demo.duration)
+        // 8 bars: lead notes (rests removed) + 4 bass hits per bar. The exact count depends on the detector, but it must
+        // find a clearly musical number of onsets, not 0 and not hundreds.
+        XCTAssertGreaterThan(notes.count, 40, "found \(notes.count) onsets")
+        XCTAssertLessThan(notes.count, 160, "found \(notes.count) onsets")
+        let L = LayoutGenerator(notes: notes, duration: Demo.duration, settings: Settings()).build()
+        XCTAssertNotNil(L, "demo must build at default settings")
+        print("DEMO onsets \(notes.count) events \(L?.events.count ?? 0) helpers \((L?.actors.count ?? 1) - 1)")
+    }
 }

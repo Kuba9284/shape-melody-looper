@@ -183,7 +183,7 @@ public final class LayoutGenerator {
                     let q = A.st[i], ex2 = A.st[i + 1].x, ey2 = A.st[i + 1].y, ax = q.a == 0
                     events.append((events.count, HitEvent(t: h.t, actor: ai, hue: q.hue,
                         cx: ax ? ex2 + q.sg * A.sq : ex2, cy: ax ? ey2 : ey2 + q.sg * A.sq,
-                        nx: ax ? -q.sg : 0, ny: ax ? 0 : -q.sg)))
+                        nx: ax ? -q.sg : 0, ny: ax ? 0 : -q.sg, strength: h.strength, freq: h.f)))
                 }
             }
             events.sort { $0.1.t != $1.1.t ? $0.1.t < $1.1.t : $0.0 < $1.0 }
