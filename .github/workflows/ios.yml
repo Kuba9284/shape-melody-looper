@@ -34,6 +34,9 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
+      - name: Generate redesigned native app icon
+        working-directory: ios
+        run: swift Scripts/generate-app-icon.swift
       - name: Install XcodeGen
         run: brew install xcodegen
       - name: Generate Xcode project
