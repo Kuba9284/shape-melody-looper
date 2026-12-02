@@ -19,6 +19,23 @@ final class GameRenderer {
     private var last = CACurrentMediaTime()
     private let colors = ColorCache()
     private var vc: [(c: Block, r: CGRect)] = []
+    private var halos: [String: CGGradient] = [:]
+    private static let edgeLayers: [(w: Double, a: Double)] = [(34, 0.028), (18, 0.05), (10, 0.09), (4, 0.2)]
+
+    /// Soft radial light around a cube (cached per colour); this is what makes the high glow levels cheap enough to run every frame.
+    private func halo(_ key: String, _ c: UIColor) -> CGGradient {
+        if let h = halos[key] { return h }
+        let h = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: [c.withAlphaComponent(0.6).cgColor, c.withAlphaComponent(0).cgColor] as CFArray, locations: [0, 1])!
+        halos[key] = h
+        return h
+    }
+
+    private func drawUpright(_ g: CGContext, _ img: CGImage, in r: CGRect) {
+        g.saveGState()
+        g.translateBy(x: r.minX, y: r.maxY); g.scaleBy(x: 1, y: -1)   // CGImage draws y-up; flip so the skin is upright in the y-down space
+        g.draw(img, in: CGRect(x: 0, y: 0, width: r.width, height: r.height))
+        g.restoreGState()
+    }
 
     /// `skipPast`: when swapping the layout mid-song (settings changed while playing), events already behind the
     /// playhead are skipped silently instead of re-firing.
@@ -63,10 +80,10 @@ final class GameRenderer {
         g.restoreGState()
     }
 
-    /// `t` is the song position in seconds from the audio clock; `webDPR` is min(device scale, S.res) as on the web
-    /// (shadow blur is specified in backing pixels there, so it is divided by it to get points here).
+    /// `t` is the song position in seconds from the audio clock; `now` is the frame timestamp; `webDPR` is min(device scale, S.res)
+    /// as on the web, and is used to snap the world to whole backing pixels.
     func draw(_ g: CGContext, size: CGSize, now: Double, t: Double, paused: Bool, S: Settings, tex: Textures, webDPR: Double) {
-        var dt = min(0.05, now - last); last = now
+        var dt = max(0, min(0.05, now - last)); last = now
         if paused { dt = 0 }
         let W = Double(size.width), Hh = Double(size.height)
         g.setBlendMode(.normal); g.setAlpha(1); g.setShadow(offset: .zero, blur: 0, color: nil)
@@ -79,9 +96,14 @@ final class GameRenderer {
         let p = posAt(M.pts, t), k = 1 - exp(-8 * dt)
         cam.x += (p.x - cam.x) * k; cam.y += (p.y - cam.y) * k
         let s = min(W, Hh) / (330 / S.zoom)
-        func X(_ x: Double) -> Double { jsRound((x - cam.x) * s + W / 2) }
-        func Y(_ y: Double) -> Double { jsRound((y - cam.y) * s + Hh / 2) }
-        let th = S.theme, gf = S.glow == 0 ? 0.0 : (S.glow == 2 ? 1.7 : 1.0)
+        // World coordinates snap to whole *device* pixels (the web rounds in CSS px, which is whole points here and made the
+        // walls step 2-3 px at a time against the smoothly moving cube).
+        let px = max(1, webDPR)
+        func snap(_ v: Double) -> Double { jsRound(v * px) / px }
+        func X(_ x: Double) -> Double { snap((x - cam.x) * s + W / 2) }
+        func Y(_ y: Double) -> Double { snap((y - cam.y) * s + Hh / 2) }
+        let gl = Int(S.glow.rounded())
+        let th = S.theme, gf = gl <= 0 ? 0.0 : (gl == 1 ? 1.2 : (gl == 2 ? 2.0 : 3.2))
         let ox = W / 2 - cam.x * s, oy = Hh / 2 - cam.y * s
 
         // solid wall everywhere (with texture)
@@ -102,7 +124,8 @@ final class GameRenderer {
                 let lit = t >= c.t, fl = lit ? exp(-4 * (t - c.t)) : 0.0
                 g.setStrokeColor(lit ? Palette.hsl(Double(c.hue), 1, 0.6) : Palette.hex(th.edge).cgColor)
                 let z = c.sm ? 0.5 : 1.0
-                for (w, a) in [(18.0, 0.05), (10.0, 0.09), (4.0, 0.2)] {
+                for li in (gl >= 2 ? 0 : 1)..<Self.edgeLayers.count {
+                    let (w, a) = Self.edgeLayers[li]
                     g.setAlpha(min(1, (a * (lit ? 1.8 : 1) + fl * a * 5) * gf))
                     g.setLineWidth(w * s * z)
                     g.stroke(r)
@@ -165,7 +188,16 @@ final class GameRenderer {
         }
         g.setAlpha(1)
 
+        // screen flash on the main cube's hit (native-only setting)
+        if S.flash > 0, M.pulse > 0.02 {
+            g.saveGState(); g.setBlendMode(.plusLighter); g.setAlpha(min(1, M.pulse * 0.18 * S.flash))
+            g.setFillColor(colors.hsl(Double(M.fh), 60)); g.fill(CGRect(x: 0, y: 0, width: W, height: Hh))
+            g.restoreGState()
+        }
+
         // cubes: helpers first, main cube on top
+        let mainUI = Palette.cube(S.cubeColor), helperUI = S.cubeColor == "cyan" ? Palette.accent : Palette.cyan
+        let trailN = S.trail >= 2 ? 10 : (S.trail >= 1 ? 5 : 0)
         for ai in stride(from: L.actors.count - 1, through: 0, by: -1) {
             let A = L.actors[ai]
             if t < A.spawnT || t > A.endT { continue }
@@ -173,21 +205,52 @@ final class GameRenderer {
             var sc = 1.0
             if A.small { sc = clamp(min((t - A.spawnT) / 0.15, (A.endT - t) / 0.3), 0, 1) }
             A.pulse *= exp(-7 * dt)
-            let sz = 2 * A.sq * s * sc, cx = W / 2 + (q.x - cam.x) * s, cy = Hh / 2 + (q.y - cam.y) * s
-            let col: CGColor = A.small ? Palette.cyan.cgColor : Palette.accent.cgColor
+            let sz = 2 * A.sq * s * sc
+            let cx = snap(W / 2 + (q.x - cam.x) * s), cy = snap(Hh / 2 + (q.y - cam.y) * s)
+            let ui = A.small ? helperUI : mainUI, col = ui.cgColor
             let box = CGRect(x: cx - sz / 2, y: cy - sz / 2, width: sz, height: sz)
+
+            if trailN > 0 && sz > 2 {
+                g.saveGState(); g.setBlendMode(.plusLighter); g.setFillColor(col)
+                for i in stride(from: trailN, through: 1, by: -1) {
+                    let tt = t - Double(i) * 0.03
+                    if tt < A.spawnT { continue }
+                    let q2 = posAt(A.pts, tt), f = 1 - Double(i) / Double(trailN + 1), k2 = sz * (0.55 + 0.45 * f)
+                    g.setAlpha(0.34 * f * f)
+                    g.fill(CGRect(x: snap(W / 2 + (q2.x - cam.x) * s) - k2 / 2, y: snap(Hh / 2 + (q2.y - cam.y) * s) - k2 / 2, width: k2, height: k2))
+                }
+                g.restoreGState()
+            }
+            if gf != 0 && sz > 1 {
+                let r = sz * (0.8 + 0.55 * gf) + A.pulse * sz * (1.0 + 0.5 * gf)
+                g.saveGState(); g.setBlendMode(.plusLighter)
+                g.setAlpha(min(1, (0.3 + A.pulse * 0.5) * (0.55 + 0.25 * gf)))
+                g.drawRadialGradient(halo((A.small ? "h" : "m") + S.cubeColor, ui), startCenter: CGPoint(x: cx, y: cy), startRadius: 0,
+                                     endCenter: CGPoint(x: cx, y: cy), endRadius: CGFloat(r), options: [])
+                g.restoreGState()
+            }
+
             g.saveGState()
-            let blur = gf != 0 ? (14 + A.pulse * 40) * gf * (A.small ? 0.6 : 1) / webDPR : 0
+            let blur = gf != 0 ? min(40, (8 + A.pulse * 26) * gf * (A.small ? 0.6 : 1)) : 0   // points, not backing pixels: the web's value looked faint on a phone
             g.setShadow(offset: .zero, blur: CGFloat(blur), color: A.pulse > 0.05 ? Palette.hsl(Double(A.fh), 1, 0.6) : col)
             g.setStrokeColor(col)
-            g.setLineWidth(max(1, s * (A.small ? 0.9 : 1.2 + A.pulse * 4) * max(0.3, sc)))
+            // native tweak: the outline keeps its width on a hit (the web thickens it by up to 4x); with fast songs that read as the cube shaking. The hit shows as light only.
+            g.setLineWidth(max(1, s * (A.small ? 0.9 : 1.2) * max(0.3, sc)))
             if S.cube != "outline" {
-                g.setFillColor(S.cube == "solid" ? col : (A.small ? Palette.rgb(124, 249, 255, 0.28) : Palette.rgb(255, 229, 59, 0.28)))
+                g.setFillColor(S.cube == "solid" ? col : ui.withAlphaComponent(0.28).cgColor)
                 g.fill(box)
+            }
+            if let skin = A.small ? tex.cubeHelper : tex.cubeMain, sz > 2 {
+                g.saveGState()
+                g.setShadow(offset: .zero, blur: 0, color: nil); g.clip(to: box)
+                g.interpolationQuality = .medium; g.setAlpha(S.cubeTex == "custom" ? 0.96 : 1)
+                drawUpright(g, skin, in: box)
+                g.restoreGState()
             }
             if A.pulse > 0.05 { g.setFillColor(Palette.rgb(255, 245, 170, A.pulse * 0.6)); g.fill(box) }
             g.stroke(box)
             if gf != 0 { g.stroke(box) }
+            if gl >= 3 { g.stroke(box) }
             g.restoreGState()
         }
 

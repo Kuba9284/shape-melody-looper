@@ -5,6 +5,25 @@ import SMLCore
 enum Palette {
     static let accent = UIColor(red: 1, green: 0.898, blue: 0.231, alpha: 1)        // #ffe53b
     static let cyan = UIColor(red: 0.486, green: 0.976, blue: 1, alpha: 1)          // #7cf9ff (helper cubes)
+    /// Main-cube colours for the "Cube > Color" setting. Helper mini-cubes stay cyan unless the main cube is cyan.
+    static func cube(_ name: String) -> UIColor {
+        switch name {
+        case "cyan": return cyan
+        case "pink": return UIColor(red: 1, green: 0.373, blue: 0.824, alpha: 1)     // #ff5fd2
+        case "green": return UIColor(red: 0.365, green: 1, blue: 0.541, alpha: 1)    // #5dff8a
+        case "orange": return UIColor(red: 1, green: 0.604, blue: 0.18, alpha: 1)    // #ff9a2e
+        case "white": return UIColor(white: 1, alpha: 1)
+        default: return accent
+        }
+    }
+
+    /// `c` mixed `f` of the way towards white, with the given alpha.
+    static func lighten(_ c: UIColor, _ f: CGFloat, alpha: CGFloat = 1) -> CGColor {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        c.getRed(&r, green: &g, blue: &b, alpha: &a)
+        return CGColor(red: r + (1 - r) * f, green: g + (1 - g) * f, blue: b + (1 - b) * f, alpha: alpha)
+    }
+
     static let bg = UIColor(red: 5 / 255, green: 6 / 255, blue: 10 / 255, alpha: 1) // --bg #05060a
     static let dim = UIColor(red: 139 / 255, green: 144 / 255, blue: 160 / 255, alpha: 1) // --dim #8b90a0
 

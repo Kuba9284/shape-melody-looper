@@ -4,17 +4,20 @@ import Foundation
 /// Decoding merges over defaults, so old or partial saves keep working (web: `Object.assign(S, saved)`).
 public struct Settings: Codable, Equatable {
     public var speed = 250.0, size = 22.0, helpers = 2.0, gap = 0.1, turn = 18.0, sens = 0.5
-    public var zoom = 1.0, glow = 1.0, parts = 1.0
+    public var zoom = 1.0, glow = 2.0, parts = 1.0   // native default glow is High (web default 1); levels are Off/Low/High/Ultra
     public var wall = "blue", pegs = "rainbow", frame = "fill"
     public var res = 2.0, vol = 1.0
     public var inst = ""
     public var wallTex = "plain", floorTex = "black", cube = "outline"
     /// Native-only: haptics level (0 off, 0.5 light, 1 on) and audio/visual latency offset in milliseconds.
     public var haptics = 1.0, latency = 0.0
+    /// Native-only look settings (they never touch the layout): cube texture and colour, afterimage trail length (0 off, 1 short,
+    /// 2 long) and the screen flash on each hit (0 off, 0.5 subtle, 1 strong).
+    public var cubeTex = "plain", cubeColor = "yellow", trail = 0.0, flash = 0.5
     public init() {}
 
     enum CodingKeys: String, CodingKey {
-        case speed, size, helpers, gap, turn, sens, zoom, glow, parts, wall, pegs, frame, res, vol, inst, wallTex, floorTex, cube, haptics, latency
+        case speed, size, helpers, gap, turn, sens, zoom, glow, parts, wall, pegs, frame, res, vol, inst, wallTex, floorTex, cube, haptics, latency, cubeTex, cubeColor, trail, flash
     }
 
     public init(from decoder: Decoder) throws {
@@ -23,9 +26,9 @@ public struct Settings: Codable, Equatable {
         func num(_ k: CodingKeys, _ v: inout Double) { if let x = try? c.decodeIfPresent(Double.self, forKey: k) { v = x } }
         func str(_ k: CodingKeys, _ v: inout String) { if let x = try? c.decodeIfPresent(String.self, forKey: k) { v = x } }
         num(.speed, &speed); num(.size, &size); num(.helpers, &helpers); num(.gap, &gap); num(.turn, &turn); num(.sens, &sens)
-        num(.zoom, &zoom); num(.glow, &glow); num(.parts, &parts); num(.res, &res); num(.vol, &vol); num(.haptics, &haptics); num(.latency, &latency)
+        num(.zoom, &zoom); num(.glow, &glow); num(.parts, &parts); num(.res, &res); num(.vol, &vol); num(.haptics, &haptics); num(.latency, &latency); num(.trail, &trail); num(.flash, &flash)
         str(.wall, &wall); str(.pegs, &pegs); str(.frame, &frame); str(.inst, &inst)
-        str(.wallTex, &wallTex); str(.floorTex, &floorTex); str(.cube, &cube)
+        str(.wallTex, &wallTex); str(.floorTex, &floorTex); str(.cube, &cube); str(.cubeTex, &cubeTex); str(.cubeColor, &cubeColor)
     }
 
     public var theme: Theme { Theme.all[wall] ?? Theme.all["blue"]! }
@@ -53,7 +56,7 @@ public enum SettingRow {
     case section(String)
     case range(key: String, label: String, min: Double, max: Double, step: Double, rebuilds: Bool, format: (Double) -> String)
     case options(key: String, label: String, options: [(String, SettingValue)], rebuilds: Bool)
-    case customImage(label: String)
+    case customImage(key: String, label: String)
 }
 
 public enum SettingsSchema {
@@ -72,17 +75,24 @@ public enum SettingsSchema {
         .range(key: "zoom", label: "Zoom", min: 0.6, max: 2, step: 0.05, rebuilds: false, format: pct),
         .options(key: "wall", label: "Wall color", options: [("Blue", .string("blue")), ("Purple", .string("purple")), ("Green", .string("green")), ("Red", .string("red")), ("Dark", .string("dark"))], rebuilds: false),
         .options(key: "pegs", label: "Peg colors", options: [("Rainbow", .string("rainbow")), ("By pitch", .string("pitch")), ("Yellow", .string("mono"))], rebuilds: false),
-        .options(key: "cube", label: "Cube style", options: [("Outline", .string("outline")), ("Solid", .string("solid")), ("Glass", .string("glass"))], rebuilds: false),
-        .section("Textures"),
+        .section("Cube"),
+        .options(key: "cube", label: "Style", options: [("Outline", .string("outline")), ("Solid", .string("solid")), ("Glass", .string("glass"))], rebuilds: false),
+        .options(key: "cubeColor", label: "Color", options: [("Yellow", .string("yellow")), ("Cyan", .string("cyan")), ("Pink", .string("pink")), ("Green", .string("green")), ("Orange", .string("orange")), ("White", .string("white"))], rebuilds: false),
+        .options(key: "cubeTex", label: "Texture", options: [("Plain", .string("plain")), ("Grid", .string("grid")), ("Stripes", .string("stripes")), ("Checker", .string("checker")), ("Dots", .string("dots")), ("Bricks", .string("bricks")), ("Carbon", .string("carbon")), ("Stars", .string("stars")), ("Gradient", .string("gradient")), ("Rainbow", .string("rainbow")), ("My image", .string("custom"))], rebuilds: false),
+        .customImage(key: "cubeTex", label: "Your own cube image"),
+        .options(key: "trail", label: "Trail", options: [("Off", .number(0)), ("Short", .number(1)), ("Long", .number(2))], rebuilds: false),
+        .section("Walls"),
         .options(key: "wallTex", label: "Wall texture", options: [("Plain", .string("plain")), ("Bricks", .string("bricks")), ("Tiles", .string("tiles")), ("Dots", .string("dots")), ("Stripes", .string("stripes")), ("Stone", .string("stone")), ("My image", .string("custom"))], rebuilds: false),
-        .customImage(label: "Your own wall image"),
+        .customImage(key: "wallTex", label: "Your own wall image"),
         .options(key: "floorTex", label: "Cave floor", options: [("Black", .string("black")), ("Grid", .string("grid")), ("Dots", .string("dots")), ("Stars", .string("stars"))], rebuilds: false),
-        .section("Display"),
-        .options(key: "glow", label: "Glow", options: [("Off", .number(0)), ("On", .number(1)), ("Max", .number(2))], rebuilds: false),
+        .section("Effects"),
+        .options(key: "glow", label: "Glow", options: [("Off", .number(0)), ("Low", .number(1)), ("High", .number(2)), ("Ultra", .number(3))], rebuilds: false),
+        .options(key: "flash", label: "Flash on hit", options: [("Off", .number(0)), ("Subtle", .number(0.5)), ("Strong", .number(1))], rebuilds: false),
         .options(key: "parts", label: "Particles", options: [("Off", .number(0)), ("Low", .number(0.5)), ("Normal", .number(1)), ("Lots", .number(2))], rebuilds: false),
+        .options(key: "haptics", label: "Haptics", options: [("Off", .number(0)), ("Light", .number(0.5)), ("On", .number(1))], rebuilds: false),
+        .section("Display"),
         .options(key: "frame", label: "Screen shape", options: [("Full screen", .string("fill")), ("Square 1:1", .string("sq"))], rebuilds: false),
         .options(key: "res", label: "Sharpness", options: [("Battery saver", .number(1)), ("Normal", .number(1.5)), ("Crisp", .number(2))], rebuilds: false),
-        .options(key: "haptics", label: "Haptics", options: [("Off", .number(0)), ("Light", .number(0.5)), ("On", .number(1))], rebuilds: false),
         .section("Audio"),
         .range(key: "vol", label: "Volume", min: 0, max: 1, step: 0.05, rebuilds: false, format: pct),
         .range(key: "latency", label: "Sync offset", min: -200, max: 200, step: 5, rebuilds: false, format: { ($0 > 0 ? "+" : "") + String(Int($0)) + " ms" }),
@@ -99,6 +109,8 @@ extension Settings {
             case "zoom": return .number(zoom); case "glow": return .number(glow); case "parts": return .number(parts)
             case "res": return .number(res); case "vol": return .number(vol)
             case "haptics": return .number(haptics); case "latency": return .number(latency)
+            case "trail": return .number(trail); case "flash": return .number(flash)
+            case "cubeTex": return .string(cubeTex); case "cubeColor": return .string(cubeColor)
             case "wall": return .string(wall); case "pegs": return .string(pegs); case "frame": return .string(frame)
             case "inst": return .string(inst); case "wallTex": return .string(wallTex); case "floorTex": return .string(floorTex)
             case "cube": return .string(cube)
@@ -112,6 +124,8 @@ extension Settings {
             case ("zoom", .number(let v)): zoom = v; case ("glow", .number(let v)): glow = v; case ("parts", .number(let v)): parts = v
             case ("res", .number(let v)): res = v; case ("vol", .number(let v)): vol = v
             case ("haptics", .number(let v)): haptics = v; case ("latency", .number(let v)): latency = v
+            case ("trail", .number(let v)): trail = v; case ("flash", .number(let v)): flash = v
+            case ("cubeTex", .string(let v)): cubeTex = v; case ("cubeColor", .string(let v)): cubeColor = v
             case ("wall", .string(let v)): wall = v; case ("pegs", .string(let v)): pegs = v; case ("frame", .string(let v)): frame = v
             case ("inst", .string(let v)): inst = v; case ("wallTex", .string(let v)): wallTex = v; case ("floorTex", .string(let v)): floorTex = v
             case ("cube", .string(let v)): cube = v

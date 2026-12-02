@@ -122,6 +122,91 @@ final class Textures {
         }
     }
 
+    // MARK: cube skins (native-only): a 128x128 transparent tile stretched over the whole cube, so it scales with Cube size
+
+    static func makeCubeTile(_ kind: String, color: UIColor) -> CGImage? {
+        let light = { (a: CGFloat) in Palette.lighten(color, 0.55, alpha: a) }
+        let dark = CGColor(gray: 0, alpha: 0.32)
+        let r = Mulberry(seed: 3)
+        return render(128, opaque: false) { x in
+            switch kind {
+            case "grid":
+                x.setStrokeColor(light(0.9)); x.setLineWidth(6)
+                for k in 0...4 {
+                    let p = CGFloat(k * 32)
+                    x.move(to: CGPoint(x: p, y: 0)); x.addLine(to: CGPoint(x: p, y: 128))
+                    x.move(to: CGPoint(x: 0, y: p)); x.addLine(to: CGPoint(x: 128, y: p))
+                }
+                x.strokePath()
+            case "stripes":
+                x.setStrokeColor(light(0.85)); x.setLineWidth(15)
+                for k in -4...5 {
+                    x.move(to: CGPoint(x: k * 32, y: 128)); x.addLine(to: CGPoint(x: k * 32 + 128, y: 0))
+                }
+                x.strokePath()
+            case "checker":
+                for i in 0..<4 { for j in 0..<4 {
+                    x.setFillColor((i + j) % 2 == 0 ? light(0.9) : dark)
+                    x.fill(CGRect(x: i * 32, y: j * 32, width: 32, height: 32))
+                } }
+            case "dots":
+                x.setFillColor(light(0.95))
+                for i in 0..<4 { for j in 0..<4 {
+                    x.fillEllipse(in: CGRect(x: CGFloat(i * 32 + 7), y: CGFloat(j * 32 + 7), width: 18, height: 18))
+                } }
+            case "bricks":
+                for row in 0..<4 {
+                    for col in -1..<3 {
+                        x.setFillColor(light(0.55 + CGFloat(r.next()) * 0.35))
+                        x.fill(CGRect(x: col * 64 + (row % 2) * 32 + 3, y: row * 32 + 3, width: 58, height: 26))
+                    }
+                }
+            case "carbon":
+                for i in 0..<8 { for j in 0..<8 {
+                    x.setFillColor((i + j) % 2 == 0 ? dark : light(0.35))
+                    x.fill(CGRect(x: i * 16, y: j * 16, width: 16, height: 16))
+                } }
+            case "stars":
+                for _ in 0..<22 {
+                    x.setFillColor(CGColor(gray: 1, alpha: 0.35 + CGFloat(r.next()) * 0.6))
+                    let cx = r.next() * 128, cy = r.next() * 128, rad = 2 + r.next() * 5
+                    x.fillEllipse(in: CGRect(x: cx - rad, y: cy - rad, width: rad * 2, height: rad * 2))
+                }
+            case "gradient":
+                let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: [light(0.95), Palette.lighten(color, 0, alpha: 0.1)] as CFArray, locations: [0, 1])!
+                x.drawLinearGradient(g, start: CGPoint(x: 0, y: 0), end: CGPoint(x: 128, y: 128), options: [])
+            case "rainbow":
+                let cols = (0...6).map { Palette.hsl(Double($0) * 60, 1, 0.6, 0.9) }
+                let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: cols as CFArray, locations: (0...6).map { CGFloat($0) / 6 })!
+                x.drawLinearGradient(g, start: CGPoint(x: 0, y: 0), end: CGPoint(x: 128, y: 128), options: [])
+            default: break
+            }
+        }
+    }
+
+    static func makeCustomCubeTile(_ image: UIImage) -> CGImage? {
+        guard let cg = image.cgImage else { return nil }
+        let m = min(cg.width, cg.height)
+        guard let crop = cg.cropping(to: CGRect(x: (cg.width - m) / 2, y: (cg.height - m) / 2, width: m, height: m)) else { return nil }
+        let ui = UIImage(cgImage: crop)
+        return render(128, opaque: false) { _ in ui.draw(in: CGRect(x: 0, y: 0, width: 128, height: 128)) }
+    }
+
+    /// Skins for the main cube and for the helper mini-cubes (each tinted with its own colour).
+    var cubeMain: CGImage?
+    var cubeHelper: CGImage?
+
+    func refreshCube(_ S: Settings, custom: UIImage?) {
+        cubeMain = nil; cubeHelper = nil
+        if S.cubeTex == "plain" { return }
+        if S.cubeTex == "custom" {
+            if let custom { cubeMain = Textures.makeCustomCubeTile(custom); cubeHelper = cubeMain }
+            return
+        }
+        cubeMain = Textures.makeCubeTile(S.cubeTex, color: Palette.cube(S.cubeColor))
+        cubeHelper = Textures.makeCubeTile(S.cubeTex, color: Palette.cube(S.cubeColor) == Palette.cyan ? Palette.accent : Palette.cyan)
+    }
+
     /// Web `refreshTex()`: rebuild patterns whenever wall colour, wall texture, floor texture or the custom image changes.
     func refresh(_ S: Settings, custom: UIImage?) {
         let th = S.theme

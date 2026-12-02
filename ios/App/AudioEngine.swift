@@ -19,6 +19,9 @@ final class AudioEngine {
     private(set) var duration = 0.0
     private(set) var isPaused = false
     private var frozen = 0.0
+    // Smoothed clock state: the player's render time only advances in audio-buffer steps (~10-20 ms), which made the
+    // cube visibly shake. We free-run on the display clock and nudge towards the audio time instead.
+    private var anchorAudio = 0.0, anchorHost = 0.0, needsSnap = true
     var onInterrupted: (() -> Void)?
     var onRouteReset: (() -> Void)?
     private var attached = false
@@ -78,28 +81,49 @@ final class AudioEngine {
         player.stop()
         player.scheduleBuffer(buffer, at: nil, options: .loops, completionHandler: nil)
         player.play()
-        isPaused = false; frozen = 0
+        isPaused = false; frozen = 0; needsSnap = true
         UIApplication.shared.isIdleTimerDisabled = true   // the web version holds a screen wake lock
     }
 
     func togglePause() {
         guard buffer != nil else { return }
-        if isPaused { player.play(); isPaused = false }
-        else { frozen = clock(latencyMs: 0); player.pause(); isPaused = true }
+        if isPaused { player.play(); isPaused = false; needsSnap = true }
+        else { frozen = anchorAudio; player.pause(); isPaused = true }
     }
 
     func stop() {
-        player.stop(); isPaused = false; frozen = 0
+        player.stop(); isPaused = false; frozen = 0; needsSnap = true
         UIApplication.shared.isIdleTimerDisabled = false
     }
 
-    /// Seconds into the song, 0 ..< duration, as the listener hears it.
-    func clock(latencyMs: Double) -> Double {
+    /// Last position handed to the renderer (no state change), for code that only needs "where are we".
+    var position: Double { isPaused ? frozen : anchorAudio }
+
+    /// Seconds into the song, 0 ..< duration, as the listener hears it. `host` is the timestamp of the frame being drawn
+    /// (CADisplayLink time), so the position advances by exactly one frame interval per frame.
+    func clock(latencyMs: Double, host: Double = CACurrentMediaTime()) -> Double {
         guard duration > 0 else { return 0 }
         if isPaused { return frozen }
-        guard let nt = player.lastRenderTime, nt.isSampleTimeValid, let pt = player.playerTime(forNodeTime: nt) else { return 0 }
-        let s = AVAudioSession.sharedInstance()
-        let raw = Double(pt.sampleTime) / pt.sampleRate - s.outputLatency + latencyMs / 1000
+        guard let raw = rawClock(latencyMs: latencyMs) else { return anchorAudio }
+        if needsSnap {
+            anchorAudio = raw; anchorHost = host; needsSnap = false
+            return anchorAudio
+        }
+        let step = max(0, min(0.25, host - anchorHost))      // never run backwards, never leap on a stalled frame
+        var predicted = anchorAudio + step
+        var err = raw - predicted
+        err -= duration * (err / duration).rounded()           // shortest way round the loop
+        if abs(err) > 0.12 { predicted = raw }                 // seek, loop wrap or big latency change: jump
+        else { predicted += err * 0.06 }                       // otherwise glide: absorbs the buffer-sized steps
+        anchorHost = host
+        anchorAudio = predicted.truncatingRemainder(dividingBy: duration)
+        if anchorAudio < 0 { anchorAudio += duration }
+        return anchorAudio
+    }
+
+    private func rawClock(latencyMs: Double) -> Double? {
+        guard let nt = player.lastRenderTime, nt.isSampleTimeValid, let pt = player.playerTime(forNodeTime: nt) else { return nil }
+        let raw = Double(pt.sampleTime) / pt.sampleRate - AVAudioSession.sharedInstance().outputLatency + latencyMs / 1000
         if raw <= 0 { return 0 }
         return raw.truncatingRemainder(dividingBy: duration)
     }

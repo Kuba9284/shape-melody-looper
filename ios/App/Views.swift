@@ -42,7 +42,9 @@ struct ContentView: View {
         .animation(.easeOut(duration: 0.25), value: model.playing)
         .sheet(isPresented: $model.sheetOpen) {
             SettingsSheet(model: model)
-                .presentationDetents([.large])
+                .presentationDetents([.medium, .large])                          // half height while playing, so you can watch the change
+                .presentationBackgroundInteraction(.enabled(upThrough: .medium))
+                .presentationDragIndicator(.visible)
                 .presentationBackground(Color.panel)
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.audio, .mp3, .wav], allowsMultipleSelection: false) { r in
@@ -55,12 +57,12 @@ struct ContentView: View {
 // MARK: HUD
 
 private struct GlassButton: View {
-    let symbol: String
+    let symbol: String   // SF Symbol name
     let label: String
     let action: () -> Void
     var body: some View {
         Button(action: action) {
-            Text(symbol).font(.system(size: 18)).foregroundStyle(.white)
+            Image(systemName: symbol).font(.system(size: 17, weight: .semibold)).foregroundStyle(.white)
                 .frame(width: 44, height: 44)
                 .background(.ultraThinMaterial, in: Circle())
                 .background(Color.glass, in: Circle())
@@ -73,7 +75,8 @@ private struct GlassButton: View {
 
 private struct PressScale: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.scaleEffect(configuration.isPressed ? 0.93 : 1).animation(.easeOut(duration: 0.1), value: configuration.isPressed)
+        configuration.label.scaleEffect(configuration.isPressed ? 0.96 : 1).opacity(configuration.isPressed ? 0.85 : 1)
+            .animation(.easeOut(duration: 0.1), value: configuration.isPressed)
     }
 }
 
@@ -82,12 +85,12 @@ struct HudView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                GlassButton(symbol: "‹", label: "Back to menu") { model.haptics.tick(); model.leave() }
+                GlassButton(symbol: "chevron.left", label: "Back to menu") { model.haptics.tick(); model.leave() }
                 Text(model.title).font(.system(size: 15, weight: .semibold)).lineLimit(1).truncationMode(.tail)
                     .shadow(color: .black, radius: 3, y: 1).frame(maxWidth: .infinity, alignment: .leading)
-                GlassButton(symbol: model.paused ? "▶" : "❚❚", label: "Play or pause") { model.haptics.tick(); model.togglePause() }
-                GlassButton(symbol: "↺", label: "Restart") { model.haptics.tick(); model.restart() }
-                GlassButton(symbol: "⚙", label: "Settings") { model.haptics.tick(); model.sheetOpen = true }
+                GlassButton(symbol: model.paused ? "play.fill" : "pause.fill", label: "Play or pause") { model.haptics.tick(); model.togglePause() }
+                GlassButton(symbol: "arrow.counterclockwise", label: "Restart") { model.haptics.tick(); model.restart() }
+                GlassButton(symbol: "gearshape.fill", label: "Settings") { model.haptics.tick(); model.sheetOpen = true }
             }
             .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 24)
             .background(LinearGradient(colors: [Color.black.opacity(0.8), .clear], startPoint: .top, endPoint: .bottom).ignoresSafeArea())
@@ -102,21 +105,41 @@ struct HudView: View {
 
 // MARK: Home
 
-private struct Logo: View {
+private struct MenuButton: View {
+    enum Kind { case primary, secondary }
+    let title: String
+    let symbol: String
+    let kind: Kind
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Label(title, systemImage: symbol)
+                .font(.system(size: 17, weight: .semibold))
+                .frame(maxWidth: .infinity).frame(height: 54)
+                .foregroundStyle(kind == .primary ? Color(white: 0.07) : Color.white)
+                .background(kind == .primary ? Color.acc : Color.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(kind == .primary ? Color.clear : Color.line, lineWidth: 1))
+                .shadow(color: kind == .primary ? Color.acc.opacity(0.35) : .clear, radius: 14, y: 4)
+        }
+        .buttonStyle(PressScale())
+    }
+}
+
+/// The app icon, shown large above the menu with a slow glow "breath".
+private struct AppMark: View {
+    let size: CGFloat
     var body: some View {
         TimelineView(.animation) { tl in
-            let p = tl.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3.2) / 3.2 * 4
-            let corners: [CGPoint] = [CGPoint(x: -5, y: -4), CGPoint(x: 5, y: -4), CGPoint(x: 5, y: 5), CGPoint(x: -5, y: 5), CGPoint(x: -5, y: -4)]
-            let i = Int(p), f = p - Double(i), e = f * f * (3 - 2 * f)   // ease-in-out between the four corners, like the CSS keyframes
-            let a = corners[i], b = corners[i + 1]
-            RoundedRectangle(cornerRadius: 9).fill(Color(red: 10 / 255, green: 63 / 255, blue: 224 / 255))
-                .frame(width: 34, height: 34)
-                .shadow(color: Color(red: 10 / 255, green: 63 / 255, blue: 224 / 255).opacity(0.6), radius: 11)
-                .overlay(
-                    Rectangle().stroke(Color.acc, lineWidth: 2.5).frame(width: 14, height: 14)
-                        .shadow(color: .acc, radius: 5)
-                        .offset(x: a.x + (b.x - a.x) * e, y: a.y + (b.y - a.y) * e))
+            let ph = tl.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3.0) / 3.0
+            let b = 0.5 + 0.5 * sin(ph * 2 * .pi)
+            Image("Logo").resizable().scaledToFit().frame(width: size, height: size)
+                .clipShape(RoundedRectangle(cornerRadius: size * 0.2237, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: size * 0.2237, style: .continuous).stroke(Color.white.opacity(0.12), lineWidth: 1))
+                .shadow(color: Color.acc.opacity(0.22 + 0.2 * b), radius: 18 + 14 * b)
+                .shadow(color: Color(red: 0.16, green: 0.36, blue: 1).opacity(0.5), radius: 30, y: 8)
         }
+        .accessibilityHidden(true)
     }
 }
 
@@ -125,38 +148,43 @@ struct HomeView: View {
     @Binding var importing: Bool
 
     var body: some View {
-        ZStack {
-            Color.bg
-            RadialGradient(colors: [Color(red: 27 / 255, green: 42 / 255, blue: 138 / 255).opacity(0.4), .clear], center: UnitPoint(x: 0.1, y: -0.1), startRadius: 0, endRadius: 520)
-            RadialGradient(colors: [Color.acc.opacity(0.094), .clear], center: .topTrailing, startRadius: 0, endRadius: 440)
+        GeometryReader { geo in
             ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    HStack(spacing: 12) {
-                        Logo()
-                        Text("Shape Melody").font(.system(size: 24, weight: .heavy)).tracking(-0.5).frame(maxWidth: .infinity, alignment: .leading)
-                        GlassButton(symbol: "⚙", label: "Settings") { model.haptics.tick(); model.sheetOpen = true }
+                VStack(spacing: 0) {
+                    Spacer(minLength: 24)
+                    VStack(spacing: 20) {
+                        AppMark(size: 120)
+                        VStack(spacing: 8) {
+                            Text("Shape Melody").font(.system(size: 34, weight: .heavy, design: .rounded)).tracking(-0.4)
+                            Text("Turn any song into a bouncing-cube light show.")
+                                .font(.system(size: 16)).foregroundStyle(Color.dim).multilineTextAlignment(.center)
+                        }
                     }
-                    Text("Turn any song into a bouncing-cube light show.").foregroundStyle(Color.dim).padding(.top, 6).padding(.horizontal, 2).padding(.bottom, 18)
-                    HStack(spacing: 10) {
-                        Button { model.haptics.tick(); importing = true } label: {
-                            Text("Upload .mp3 / .wav").fontWeight(.bold).frame(maxWidth: .infinity).frame(height: 54)
-                                .background(LinearGradient(colors: [Color(red: 0x2a / 255, green: 0x5b / 255, blue: 1), Color(red: 0x7a / 255, green: 0x3c / 255, blue: 1)], startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 16))
-                        }.buttonStyle(PressScale())
-                        Button { model.haptics.tick(); model.playDemo() } label: {
-                            Text("Play demo").fontWeight(.bold).frame(maxWidth: .infinity).frame(height: 54)
-                                .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 16))
-                                .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.line, lineWidth: 1))
-                        }.buttonStyle(PressScale())
-                    }.padding(.top, 14).padding(.bottom, 6)
-                    Text("Only use music you have the right to play.").font(.system(size: 12.5)).foregroundStyle(Color.dim).padding(.horizontal, 2).padding(.top, 10)
+                    Spacer(minLength: 28)
+                    VStack(spacing: 12) {
+                        MenuButton(title: "Choose a Song", symbol: "music.note.list", kind: .primary) { model.haptics.tick(); importing = true }
+                        MenuButton(title: "Play Demo", symbol: "play.fill", kind: .secondary) { model.haptics.tick(); model.playDemo() }
+                        MenuButton(title: "Settings", symbol: "slider.horizontal.3", kind: .secondary) { model.haptics.tick(); model.sheetOpen = true }
+                    }
+                    .frame(maxWidth: 340)
+                    Spacer(minLength: 28)
+                    Text("Only use music you have the right to play.")
+                        .font(.system(size: 12.5)).foregroundStyle(Color.dim).multilineTextAlignment(.center)
+                        .padding(.bottom, 8)
                 }
                 .foregroundStyle(.white)
-                .frame(maxWidth: 640)
-                .padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 30)
-                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 24)
+                .frame(maxWidth: .infinity, minHeight: geo.size.height)
             }
+            .scrollBounceBehavior(.basedOnSize)
         }
-        .ignoresSafeArea()
+        .background {
+            ZStack {
+                Color.bg
+                RadialGradient(colors: [Color(red: 27 / 255, green: 42 / 255, blue: 138 / 255).opacity(0.55), .clear], center: UnitPoint(x: 0.15, y: 0.0), startRadius: 0, endRadius: 560)
+                RadialGradient(colors: [Color.acc.opacity(0.12), .clear], center: .bottomTrailing, startRadius: 0, endRadius: 460)
+            }.ignoresSafeArea()
+        }
     }
 }
 
@@ -205,97 +233,121 @@ struct ToastView: View {
     }
 }
 
-// MARK: Settings (rendered from the same declarative schema as the web `CFG`)
+// MARK: Settings (a standard iOS grouped list, generated from `SettingsSchema`, the web `CFG`)
 
+@MainActor
 struct SettingsSheet: View {
     @ObservedObject var model: GameModel
-    @State private var pick: PhotosPickerItem?
+    @State private var pickWall: PhotosPickerItem?
+    @State private var pickCube: PhotosPickerItem?
+    @State private var showWallPicker = false
+    @State private var showCubePicker = false
+    @State private var confirmReset = false
+
+    private static let sections: [(title: String, rows: [SettingRow])] = {
+        var out: [(title: String, rows: [SettingRow])] = []
+        for r in SettingsSchema.rows {
+            if case .section(let n) = r { out.append((n, [])) } else if !out.isEmpty { out[out.count - 1].rows.append(r) }
+        }
+        return out
+    }()
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Text("Settings").font(.system(size: 18, weight: .bold))
-                Spacer()
-                GlassButton(symbol: "✕", label: "Close") { model.sheetOpen = false }
-            }.padding(.leading, 20).padding(.trailing, 16).padding(.top, 14).padding(.bottom, 8)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(Array(SettingsSchema.rows.enumerated()), id: \.offset) { _, row in rowView(row) }
-                }.padding(.horizontal, 20).padding(.bottom, 14)
+        NavigationStack {
+            List {
+                ForEach(Array(Self.sections.enumerated()), id: \.offset) { _, sec in
+                    Section(header: Text(sec.title)) {
+                        ForEach(Array(sec.rows.enumerated()), id: \.offset) { _, row in rowView(row) }
+                    }
+                    .listRowBackground(Color.white.opacity(0.07))
+                }
             }
-            HStack(spacing: 10) {
-                Button { model.haptics.tick(); model.resetSettings() } label: {
-                    Text("Reset").fontWeight(.bold).frame(maxWidth: .infinity).frame(height: 48)
-                        .background(Color.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 14)).foregroundStyle(.white)
-                }
-                Button { model.haptics.tick(); model.sheetOpen = false } label: {
-                    Text("Done").fontWeight(.bold).frame(maxWidth: .infinity).frame(height: 48)
-                        .background(Color.acc, in: RoundedRectangle(cornerRadius: 14)).foregroundStyle(Color(white: 0.07))
-                }
-            }.padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 14)
-        }
-        .foregroundStyle(.white)
-        .onChange(of: pick) { _, item in
-            guard let item else { return }
-            Task {
-                if let d = try? await item.loadTransferable(type: Data.self), let img = UIImage(data: d) { model.setCustomImage(img) }
-                pick = nil
+            .scrollContentBackground(.hidden)
+            .background(Color.panel)
+            .navigationTitle("Settings")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) { Button("Reset", role: .destructive) { confirmReset = true } }
+                ToolbarItem(placement: .topBarTrailing) { Button("Done") { model.sheetOpen = false }.fontWeight(.semibold) }
+            }
+            .confirmationDialog("Reset all settings to their defaults?", isPresented: $confirmReset, titleVisibility: .visible) {
+                Button("Reset Settings", role: .destructive) { model.haptics.tick(); model.resetSettings() }
             }
         }
+        .tint(.acc)
+        .photosPicker(isPresented: $showWallPicker, selection: $pickWall, matching: .images)
+        .photosPicker(isPresented: $showCubePicker, selection: $pickCube, matching: .images)
+        .onChange(of: pickWall) { _, item in load(item) { model.setCustomImage($0) }; pickWall = nil }
+        .onChange(of: pickCube) { _, item in load(item) { model.setCubeImage($0) }; pickCube = nil }
+    }
+
+    private func load(_ item: PhotosPickerItem?, apply: @escaping @MainActor (UIImage) -> Void) {
+        guard let item else { return }
+        Task {
+            if let d = try? await item.loadTransferable(type: Data.self), let img = UIImage(data: d) { apply(img) }
+        }
+    }
+
+    private func choose(_ key: String, _ v: SettingValue, rebuilds: Bool) {
+        if case .string("custom") = v {   // "My image" needs an image first: open the picker instead of selecting nothing
+            if key == "wallTex" && model.customImage == nil { showWallPicker = true; return }
+            if key == "cubeTex" && model.cubeImage == nil { showCubePicker = true; return }
+        }
+        model.haptics.tick(); model.set(key, v, rebuilds: rebuilds)
     }
 
     @ViewBuilder private func rowView(_ row: SettingRow) -> some View {
         switch row {
-        case .section(let name):
-            Text(name.uppercased()).font(.system(size: 12, weight: .semibold)).tracking(1).foregroundStyle(Color.acc).padding(.top, 18).padding(.bottom, 4)
+        case .section:
+            EmptyView()
 
         case .range(let key, let label, let lo, let hi, let step, let rebuilds, let format):
             let value = { () -> Double in if case .number(let v) = model.S[key] { return v } else { return lo } }()
-            VStack(spacing: 2) {
-                HStack { Text(label).fontWeight(.medium); Spacer(); Text(format(value)).foregroundStyle(Color.dim).monospacedDigit() }
+            VStack(alignment: .leading, spacing: 4) {
+                HStack { Text(label); Spacer(); Text(format(value)).foregroundStyle(.secondary).monospacedDigit() }
                 Slider(value: Binding(get: { value }, set: { v in
                     let snapped = (v / step).rounded() * step
                     if snapped != value { model.set(key, .number((snapped * 1e6).rounded() / 1e6), rebuilds: rebuilds) }
-                }), in: lo...hi).tint(.acc).frame(height: 30)
-            }.padding(.vertical, 9).overlay(alignment: .bottom) { Rectangle().fill(Color.white.opacity(0.06)).frame(height: 1) }
+                }), in: lo...hi)
+            }.padding(.vertical, 2)
 
         case .options(let key, let label, let opts, let rebuilds):
-            VStack(alignment: .leading, spacing: 6) {
-                Text(label).fontWeight(.medium)
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 74), spacing: 4)], spacing: 4) {
-                    ForEach(Array(opts.enumerated()), id: \.offset) { _, o in
-                        let on = model.S[key] == o.1
-                        Button {
-                            if case .string("custom") = o.1, model.customImage == nil { return }   // needs an image first, like the web
-                            model.haptics.tick(); model.set(key, o.1, rebuilds: rebuilds)
-                        } label: {
-                            Text(o.0).font(.system(size: 13.5, weight: on ? .bold : .regular)).lineLimit(1).minimumScaleFactor(0.8)
-                                .frame(maxWidth: .infinity).frame(height: 36)
-                                .background(on ? Color.acc : .clear, in: RoundedRectangle(cornerRadius: 9))
-                                .foregroundStyle(on ? Color(white: 0.07) : Color.dim)
-                        }
-                    }
-                }.padding(3).background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
-            }.padding(.vertical, 9).overlay(alignment: .bottom) { Rectangle().fill(Color.white.opacity(0.06)).frame(height: 1) }
+            let cur = opts.firstIndex { $0.1 == model.S[key] } ?? 0
+            let sel = Binding<Int>(get: { cur }, set: { choose(key, opts[$0].1, rebuilds: rebuilds) })
+            if opts.count <= 4 {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(label)
+                    Picker(label, selection: sel) {
+                        ForEach(0..<opts.count, id: \.self) { Text(opts[$0].0).tag($0) }
+                    }.pickerStyle(.segmented).labelsHidden()
+                }.padding(.vertical, 2)
+            } else {
+                Picker(label, selection: sel) {
+                    ForEach(0..<opts.count, id: \.self) { Text(opts[$0].0).tag($0) }
+                }.pickerStyle(.menu)
+            }
 
-        case .customImage(let label):
-            VStack(alignment: .leading, spacing: 6) {
-                Text(label).fontWeight(.medium)
-                HStack(spacing: 8) {
-                    if let img = model.customImage {
-                        Image(uiImage: img).resizable().scaledToFill().frame(width: 44, height: 44).clipShape(RoundedRectangle(cornerRadius: 9))
-                            .overlay(RoundedRectangle(cornerRadius: 9).stroke(Color.line, lineWidth: 1))
+        case .customImage(let key, let label):
+            let isCube = key == "cubeTex"
+            let img = isCube ? model.cubeImage : model.customImage
+            VStack(alignment: .leading, spacing: 8) {
+                Text(label)
+                HStack(spacing: 10) {
+                    Group {
+                        if let img { Image(uiImage: img).resizable().scaledToFill() }
+                        else { Image(systemName: "photo").foregroundStyle(.secondary) }
                     }
-                    PhotosPicker(selection: $pick, matching: .images) {
-                        Text("Choose image…").frame(height: 38).padding(.horizontal, 14)
-                            .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10)).overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.line, lineWidth: 1))
+                    .frame(width: 44, height: 44).background(Color.white.opacity(0.06)).clipShape(RoundedRectangle(cornerRadius: 9))
+                    .overlay(RoundedRectangle(cornerRadius: 9).stroke(Color.line, lineWidth: 1))
+                    Button(img == nil ? "Choose Image…" : "Change…") { if isCube { showCubePicker = true } else { showWallPicker = true } }
+                        .buttonStyle(.bordered)
+                    if img != nil {
+                        Button("Remove", role: .destructive) { if isCube { model.setCubeImage(nil) } else { model.setCustomImage(nil) } }
+                            .buttonStyle(.bordered)
                     }
-                    Button { model.setCustomImage(nil) } label: {
-                        Text("Remove").frame(height: 38).padding(.horizontal, 14)
-                            .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10)).overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.line, lineWidth: 1))
-                    }
+                    Spacer(minLength: 0)
                 }
-            }.padding(.vertical, 9).overlay(alignment: .bottom) { Rectangle().fill(Color.white.opacity(0.06)).frame(height: 1) }
+            }.padding(.vertical, 2)
         }
     }
 }

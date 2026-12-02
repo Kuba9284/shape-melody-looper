@@ -15,6 +15,7 @@ final class GameModel: ObservableObject {
     @Published var busyProgress: Double?
     @Published var toastText: String?
     @Published var customImage: UIImage?
+    @Published var cubeImage: UIImage?
 
     let audio = AudioEngine()
     let renderer = GameRenderer()
@@ -30,12 +31,15 @@ final class GameModel: ObservableObject {
 
     static let settingsKey = "sml.settings"
     static var imageURL: URL { URL.applicationSupportDirectory.appendingPathComponent("wall-image.jpg") }
+    static var cubeImageURL: URL { URL.applicationSupportDirectory.appendingPathComponent("cube-image.jpg") }
 
     init() {
         if let d = UserDefaults.standard.data(forKey: Self.settingsKey), let s = try? JSONDecoder().decode(Settings.self, from: d) { S = s } else { S = Settings() }
         if let d = try? Data(contentsOf: Self.imageURL) { customImage = UIImage(data: d) }
+        if let d = try? Data(contentsOf: Self.cubeImageURL) { cubeImage = UIImage(data: d) }
         if S.wallTex == "custom" && customImage == nil { S.wallTex = "plain" }
-        tex.refresh(S, custom: customImage)
+        if S.cubeTex == "custom" && cubeImage == nil { S.cubeTex = "plain" }
+        tex.refresh(S, custom: customImage); tex.refreshCube(S, custom: cubeImage)
         audio.volume = Float(S.vol)
         renderer.onHit = { [weak self] e, helper in
             guard let self else { return }
@@ -180,13 +184,14 @@ final class GameModel: ObservableObject {
         saveSettings()
         if key == "vol" { audio.volume = Float(S.vol) }
         if ["wall", "wallTex", "floorTex"].contains(key) { tex.refresh(S, custom: customImage) }
+        if ["cubeTex", "cubeColor"].contains(key) { tex.refreshCube(S, custom: cubeImage) }
         if rebuilds { scheduleRebuild() }
     }
 
     func resetSettings() {
         S = Settings(); saveSettings()
         audio.volume = Float(S.vol)
-        tex.refresh(S, custom: customImage)
+        tex.refresh(S, custom: customImage); tex.refreshCube(S, custom: cubeImage)
         scheduleRebuild()
     }
 
@@ -205,7 +210,7 @@ final class GameModel: ObservableObject {
                 return LayoutGenerator(notes: notes, duration: T, settings: settings).build()
             }.value
             guard gen == self.buildGeneration, self.playing else { return }
-            if let L { self.renderer.setLayout(L, duration: T, skipPast: self.audio.clock(latencyMs: self.S.latency)) }
+            if let L { self.renderer.setLayout(L, duration: T, skipPast: self.audio.position) }
             else { self.toast("Couldn’t fit a layout. Try a bigger note spacing.") }
         }
     }
@@ -213,6 +218,7 @@ final class GameModel: ObservableObject {
     // MARK: custom wall image
 
     func setCustomImage(_ img: UIImage?) {
+        let img = img?.downscaled(maxSide: 1024)
         customImage = img
         if let img, let d = img.jpegData(compressionQuality: 0.85) {
             try? FileManager.default.createDirectory(at: URL.applicationSupportDirectory, withIntermediateDirectories: true)
@@ -225,10 +231,36 @@ final class GameModel: ObservableObject {
         saveSettings(); tex.refresh(S, custom: customImage)
     }
 
+    func setCubeImage(_ img: UIImage?) {
+        let img = img?.downscaled(maxSide: 512)
+        cubeImage = img
+        if let img, let d = img.jpegData(compressionQuality: 0.9) {
+            try? FileManager.default.createDirectory(at: URL.applicationSupportDirectory, withIntermediateDirectories: true)
+            try? d.write(to: Self.cubeImageURL)
+            S.cubeTex = "custom"
+        } else {
+            try? FileManager.default.removeItem(at: Self.cubeImageURL)
+            if S.cubeTex == "custom" { S.cubeTex = "plain" }
+        }
+        saveSettings(); tex.refreshCube(S, custom: cubeImage)
+    }
+
     // MARK: per-frame
 
-    func drawFrame(_ g: CGContext, size: CGSize, webDPR: Double) {
-        let t = playing ? audio.clock(latencyMs: S.latency) : 0
-        renderer.draw(g, size: size, now: CACurrentMediaTime(), t: t, paused: paused, S: S, tex: tex, webDPR: webDPR)
+    /// `host` is the display link's frame timestamp: one steady value per frame drives both the audio-clock smoothing and the camera.
+    func drawFrame(_ g: CGContext, size: CGSize, webDPR: Double, host: Double) {
+        let t = playing ? audio.clock(latencyMs: S.latency, host: host) : 0
+        renderer.draw(g, size: size, now: host, t: t, paused: paused, S: S, tex: tex, webDPR: webDPR)
+    }
+}
+
+extension UIImage {
+    /// Shrinks big photos before they are stored and turned into textures (keeps memory and tile building cheap).
+    func downscaled(maxSide: CGFloat) -> UIImage {
+        let m = max(size.width, size.height)
+        guard m > maxSide else { return self }
+        let k = maxSide / m, target = CGSize(width: size.width * k, height: size.height * k)
+        let f = UIGraphicsImageRendererFormat(); f.scale = 1
+        return UIGraphicsImageRenderer(size: target, format: f).image { _ in draw(in: CGRect(origin: .zero, size: target)) }
     }
 }

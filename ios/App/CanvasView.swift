@@ -6,6 +6,7 @@ import UIKit
 final class CanvasUIView: UIView {
     weak var model: GameModel?
     private var link: CADisplayLink?
+    private var frameTime = 0.0
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -19,7 +20,7 @@ final class CanvasUIView: UIView {
 
     deinit { link?.invalidate() }
 
-    @objc private func tick() { setNeedsDisplay() }
+    @objc private func tick() { if let link { frameTime = link.targetTimestamp }; setNeedsDisplay() }
 
     var dpr: Double { Double(contentScaleFactor) }
 
@@ -27,7 +28,7 @@ final class CanvasUIView: UIView {
         guard let g = UIGraphicsGetCurrentContext() else { return }
         MainActor.assumeIsolated {
             guard let model else { g.setFillColor(UIColor.black.cgColor); g.fill(rect); return }
-            model.drawFrame(g, size: bounds.size, webDPR: dpr)
+            model.drawFrame(g, size: bounds.size, webDPR: dpr, host: frameTime > 0 ? frameTime : CACurrentMediaTime())
         }
     }
 }
