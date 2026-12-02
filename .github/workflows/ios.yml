@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write   # only used to refresh the rolling "ios-latest" pre-release that carries the .ipa
+  contents: read
 
 jobs:
   core:
@@ -70,12 +70,3 @@ jobs:
           name: ShapeMelody-unsigned-ipa
           path: ios/ShapeMelody-unsigned.ipa
           if-no-files-found: error
-      - name: Publish to the rolling ios-latest pre-release
-        if: github.ref == 'refs/heads/ios-native-port'
-        env: { GH_TOKEN: '${{ github.token }}' }
-        shell: bash
-        run: |
-          gh release delete ios-latest --cleanup-tag --yes 2>/dev/null || true
-          gh release create ios-latest ios/ShapeMelody-unsigned.ipa --prerelease --target "$GITHUB_SHA" \
-            --title "Shape Melody iOS (unsigned build of ${GITHUB_SHA::7})" \
-            --notes "Unsigned .ipa built by CI from ${GITHUB_SHA}. Not tested on a real device. Sign it yourself (Sideloadly, AltStore, TrollStore, or your own certificate) to install."
