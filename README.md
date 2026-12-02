@@ -313,10 +313,16 @@ If it stutters (older phones, very dense songs):
 ├── README.md             # you are here
 ├── ARCHITECTURE.md       # how the code works and why
 ├── AGENTS.md             # rules and recipes for AI coding agents
-└── iOS-port-plan.md      # plan for a native iOS version
+├── iOS-port-plan.md      # plan for a native iOS version
+├── ios/                  # native SwiftUI port (see ios/README.md)
+└── tests/                # Node golden-file generator for the Swift parity tests
 ```
 
 Inside `index.html`, sections are separated by banner comments (`/* ---------- … ---------- */`): settings → state → textures → audio analysis → world generation → playback → demo → YouTube → recents → settings sheet → full screen/layout → wiring → render.
+
+## Native iOS app (work in progress)
+
+A native SwiftUI port with haptics lives in [`ios/`](ios/README.md). CI builds an **unsigned `.ipa`** (rolling pre-release `ios-latest`, branch `ios-native-port`) that you sign yourself with Sideloadly, AltStore, TrollStore or your own certificate. It compiles and passes the layout/detector parity tests in CI, but it has **not been run on a device**.
 
 ## Development
 

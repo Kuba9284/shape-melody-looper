@@ -1,7 +1,9 @@
 <!-- iOS-port-plan.md -->
 # iOS port plan
 
-A plan, not an implementation. Nothing here has been built or validated on a device. Estimates are rough and assume one developer. Items marked **[assumption]** or **[verify]** are things I believe but haven't confirmed.
+> **Status (2026-12-02):** a first implementation exists in [`ios/`](ios/README.md) (branch `ios-native-port`). It differs from this plan: the renderer is Core Graphics in a `UIView` driven by `CADisplayLink`, not Metal; YouTube and recent songs are not ported; haptics are CoreHaptics. CI builds an unsigned `.ipa`. Nothing has been validated on a device.
+
+A plan, not an implementation. Nothing here has been validated on a device. Estimates are rough and assume one developer. Items marked **[assumption]** or **[verify]** are things I believe but haven't confirmed.
 
 Companion docs: [README.md](README.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [AGENTS.md](AGENTS.md)
 

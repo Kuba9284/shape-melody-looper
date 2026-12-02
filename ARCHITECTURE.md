@@ -360,6 +360,10 @@ Results during development: invariants were zero across medium, brisk, fast, lon
 
 **Not covered by automated checks:** visual appearance, audio decoding, onset-detection accuracy on real music, the YouTube path, real-device behavior, and sustained frame rate.
 
+### 15.1 Native port parity tests
+
+The iOS port (`ios/`) treats this script as its specification. `tests/golden.js` runs the real script in Node and writes golden JSON for 13 layouts plus the RNG, the V8 sort order and the detector; `ios/Tests/SMLCoreTests` must reproduce them. Consequence for web changes: if you change `gen`, `build`, `analyze`, `pick` or the RNG, re-run `node tests/golden.js`, commit the changed `tests/golden/`, and port the change to `ios/Sources/SMLCore`, or the iOS CI job fails.
+
 ## 16. Decision log
 
 Short ADR-style entries.

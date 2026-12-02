@@ -32,8 +32,12 @@ README.md         user docs
 ARCHITECTURE.md   design + decisions
 AGENTS.md         this file
 iOS-port-plan.md  native port plan
-tests/            (recommended; see section 7) Node harness and fixtures
+tests/            Node harness, golden-file generator (golden.js) and fixtures
+ios/              native SwiftUI port (see ios/README.md); SMLCore mirrors the generator/detector
+.github/workflows/ios.yml  CI: Swift parity tests + unsigned .ipa
 ```
+
+**Native port rule:** changes to `gen`, `build`, `analyze`, `pick`, `mulberry` or `DEF` must be mirrored in `ios/Sources/SMLCore`. Run `node tests/golden.js` and commit `tests/golden/`; CI fails if the Swift core no longer matches.
 
 ### Inside `index.html`
 
