@@ -27,6 +27,7 @@ ios/
   Sources/SMLCore/     Mulberry, V8Sort, Types, Settings, Generator, Detector, Demo
   Tests/SMLCoreTests/  ParityTests: Swift vs golden files from the REAL web script
   App/                 SwiftUI app: renderer, textures, audio engine, haptics, views
+  Scripts/             Vector app-icon generator (writes AppIcon.appiconset/icon-1024.png)
   project.yml          XcodeGen spec (Xcode project is generated, not committed)
 tests/
   golden.js            runs the web script in Node, writes tests/golden/*.json
@@ -67,5 +68,5 @@ The web script is the specification. `tests/golden.js` runs it with a stubbed DO
 ```
 node tests/v8sort-check.js && node tests/golden.js && git diff --exit-code tests/golden
 cd ios && swift test                      # macOS with Xcode
-cd ios && xcodegen generate && open ShapeMelody.xcodeproj
+cd ios && swift Scripts/generate-app-icon.swift && xcodegen generate && open ShapeMelody.xcodeproj
 ```
