@@ -180,7 +180,8 @@ final class GameRenderer {
             let blur = gf != 0 ? (14 + A.pulse * 40) * gf * S.cubeGlow * (A.small ? 0.6 : 1) / webDPR : 0
             g.setShadow(offset: .zero, blur: CGFloat(blur), color: A.pulse > 0.05 ? Palette.hsl(Double(A.fh), 1, 0.6) : col)
             g.setStrokeColor(col)
-            g.setLineWidth(max(1, s * (A.small ? 0.9 : 1.2 + A.pulse * 4) * max(0.3, sc)))
+            // Keep cube geometry stable during travel and impacts; pulse affects light, never the outline size.
+            g.setLineWidth(max(1, s * (A.small ? 0.9 : 1.2) * max(0.3, sc)))
             if S.cube != "outline" {
                 g.setFillColor(S.cube == "solid" ? col : (A.small ? Palette.rgb(124, 249, 255, 0.28) : Palette.rgb(255, 229, 59, 0.28)))
                 g.fill(box)
