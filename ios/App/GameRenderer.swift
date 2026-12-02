@@ -8,7 +8,7 @@ import SMLCore
 final class GameRenderer {
     struct Particle { var x, y, vx, vy, s, age, life, hue: Double; var a = 0.0; var z = 1.0 }
 
-    var layout: Layout?
+    var layout: SMLCore.Layout?
     var duration: Double = 0
     var onHit: ((HitEvent, Bool) -> Void)?   // (event, isHelper) -> haptics
 
@@ -39,7 +39,7 @@ final class GameRenderer {
 
     private func gauss() -> Double { (Double.random(in: 0..<1) + Double.random(in: 0..<1) + Double.random(in: 0..<1) - 1.5) * 1.6 }
 
-    private func fire(_ i: Int, _ L: Layout, _ S: Settings) {
+    private func fire(_ i: Int, _ L: SMLCore.Layout, _ S: Settings) {
         let e = L.events[i], A = L.actors[e.actor], sc = A.small ? 0.45 : 1.0
         let n = Int(jsRound((90 + Double.random(in: 0..<1) * 90) * S.parts * (A.small ? 0.35 : 1)))
         A.pulse = 1; A.fh = e.hue

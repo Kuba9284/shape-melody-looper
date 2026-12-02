@@ -200,7 +200,7 @@ final class GameModel: ObservableObject {
             let settings = self.S, T = self.duration
             self.buildGeneration += 1
             let gen = self.buildGeneration
-            let L: Layout? = await Task.detached(priority: .userInitiated) {
+            let L: SMLCore.Layout? = await Task.detached(priority: .userInitiated) {
                 let notes = Detector.pick(A, sens: settings.sens, duration: T)
                 return LayoutGenerator(notes: notes, duration: T, settings: settings).build()
             }.value
