@@ -6,10 +6,7 @@ Status: **builds in CI and produces an unsigned `.ipa`. It has not been run on a
 
 ## Getting the unsigned .ipa
 
-CI (`.github/workflows/ios.yml`) builds `ShapeMelody-unsigned.ipa` on every push to `ios-native-port`:
-
-- **Releases:** the rolling pre-release `ios-latest` always holds the newest build.
-- **Actions:** each run also uploads it as the artifact `ShapeMelody-unsigned-ipa`.
+CI (`.github/workflows/ios.yml`) builds `ShapeMelody-unsigned.ipa` on every push to `ios-native-port` and uploads it as the `ShapeMelody-unsigned-ipa` artifact. Releases are not currently published; download the artifact from the latest successful run on the `ios-native-port` branch.
 
 The bundle has no code signature and no provisioning profile (checked: no `_CodeSignature`, no `embedded.mobileprovision`). Bundle id `com.kuba9284.shapemelody`, iOS 17.0+, arm64, background mode `audio`. To install it you must sign it yourself:
 
