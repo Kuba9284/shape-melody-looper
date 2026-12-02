@@ -76,12 +76,12 @@ final class GameRenderer {
         if t < lastT - 0.2 { reset(hard: true) }
         lastT = t
         while idx < L.events.count && L.events[idx].t <= t { fire(idx, L, S); idx += 1 }
-        let p = posAt(M.pts, t), k = 1 - exp(-16 * dt)
+        let p = posAt(M.pts, t), k = 1 - exp(-8 * dt)
         cam.x += (p.x - cam.x) * k; cam.y += (p.y - cam.y) * k
         let s = min(W, Hh) / (330 / S.zoom)
         func X(_ x: Double) -> Double { jsRound((x - cam.x) * s + W / 2) }
         func Y(_ y: Double) -> Double { jsRound((y - cam.y) * s + Hh / 2) }
-        let th = S.theme, gf = S.glow == 0 ? 0.0 : (S.glow == 2 ? 2.35 : 1.0)
+        let th = S.theme, gf = S.glow == 0 ? 0.0 : (S.glow == 2 ? 1.7 : 1.0)
         let ox = W / 2 - cam.x * s, oy = Hh / 2 - cam.y * s
 
         // solid wall everywhere (with texture)
@@ -177,55 +177,13 @@ final class GameRenderer {
             let col: CGColor = A.small ? Palette.cyan.cgColor : Palette.accent.cgColor
             let box = CGRect(x: cx - sz / 2, y: cy - sz / 2, width: sz, height: sz)
             g.saveGState()
-            let blur = gf != 0 ? (14 + A.pulse * 40) * gf * S.cubeGlow * (A.small ? 0.6 : 1) / webDPR : 0
+            let blur = gf != 0 ? (14 + A.pulse * 40) * gf * (A.small ? 0.6 : 1) / webDPR : 0
             g.setShadow(offset: .zero, blur: CGFloat(blur), color: A.pulse > 0.05 ? Palette.hsl(Double(A.fh), 1, 0.6) : col)
             g.setStrokeColor(col)
-            // Keep cube geometry stable during travel and impacts; pulse affects light, never the outline size.
-            g.setLineWidth(max(1, s * (A.small ? 0.9 : 1.2) * max(0.3, sc)))
+            g.setLineWidth(max(1, s * (A.small ? 0.9 : 1.2 + A.pulse * 4) * max(0.3, sc)))
             if S.cube != "outline" {
                 g.setFillColor(S.cube == "solid" ? col : (A.small ? Palette.rgb(124, 249, 255, 0.28) : Palette.rgb(255, 229, 59, 0.28)))
                 g.fill(box)
-            }
-            // Native cube surface patterns; clipped to the cube so they never spill into the scene.
-            if S.cubeTex != "plain" {
-                g.saveGState()
-                g.clip(to: box)
-                g.setBlendMode(.plusLighter)
-                g.setStrokeColor(col)
-                g.setFillColor(col)
-                g.setAlpha(S.cubeTex == "holo" ? 0.62 : 0.42)
-                let step = max(5, sz / 4)
-                switch S.cubeTex {
-                case "grid":
-                    let path = CGMutablePath()
-                    var x = box.minX + step
-                    while x < box.maxX { path.move(to: CGPoint(x: x, y: box.minY)); path.addLine(to: CGPoint(x: x, y: box.maxY)); x += step }
-                    var y = box.minY + step
-                    while y < box.maxY { path.move(to: CGPoint(x: box.minX, y: y)); path.addLine(to: CGPoint(x: box.maxX, y: y)); y += step }
-                    g.setLineWidth(max(0.7, sz * 0.018)); g.addPath(path); g.strokePath()
-                case "stripes", "metal":
-                    let path = CGMutablePath()
-                    let spacing = S.cubeTex == "metal" ? step * 0.7 : step
-                    var x = box.minX - sz
-                    while x < box.maxX + sz { path.move(to: CGPoint(x: x, y: box.maxY)); path.addLine(to: CGPoint(x: x + sz, y: box.minY)); x += spacing }
-                    g.setLineWidth(S.cubeTex == "metal" ? max(1, sz * 0.045) : max(0.8, sz * 0.025))
-                    g.addPath(path); g.strokePath()
-                case "dots":
-                    let radius = max(1, sz * 0.035)
-                    var x = box.minX + step / 2
-                    while x < box.maxX { var y = box.minY + step / 2
-                        while y < box.maxY { g.fillEllipse(in: CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2)); y += step }
-                        x += step
-                    }
-                default: // holographic scanlines
-                    let path = CGMutablePath()
-                    var y = box.minY + step * 0.5
-                    while y < box.maxY { path.move(to: CGPoint(x: box.minX, y: y)); path.addLine(to: CGPoint(x: box.maxX, y: y)); y += max(3, step * 0.55) }
-                    g.setLineWidth(max(0.8, sz * 0.025)); g.addPath(path); g.strokePath()
-                    g.setAlpha(0.22)
-                    g.fillEllipse(in: CGRect(x: box.minX + sz * 0.12, y: box.minY + sz * 0.12, width: sz * 0.76, height: sz * 0.76))
-                }
-                g.restoreGState()
             }
             if A.pulse > 0.05 { g.setFillColor(Palette.rgb(255, 245, 170, A.pulse * 0.6)); g.fill(box) }
             g.stroke(box)
