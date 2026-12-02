@@ -104,19 +104,26 @@ struct HudView: View {
 
 private struct Logo: View {
     var body: some View {
-        TimelineView(.animation) { tl in
-            let p = tl.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3.2) / 3.2 * 4
-            let corners: [CGPoint] = [CGPoint(x: -5, y: -4), CGPoint(x: 5, y: -4), CGPoint(x: 5, y: 5), CGPoint(x: -5, y: 5), CGPoint(x: -5, y: -4)]
-            let i = Int(p), f = p - Double(i), e = f * f * (3 - 2 * f)   // ease-in-out between the four corners, like the CSS keyframes
-            let a = corners[i], b = corners[i + 1]
-            RoundedRectangle(cornerRadius: 9).fill(Color(red: 10 / 255, green: 63 / 255, blue: 224 / 255))
-                .frame(width: 34, height: 34)
-                .shadow(color: Color(red: 10 / 255, green: 63 / 255, blue: 224 / 255).opacity(0.6), radius: 11)
-                .overlay(
-                    Rectangle().stroke(Color.acc, lineWidth: 2.5).frame(width: 14, height: 14)
-                        .shadow(color: .acc, radius: 5)
-                        .offset(x: a.x + (b.x - a.x) * e, y: a.y + (b.y - a.y) * e))
+        ZStack {
+            RoundedRectangle(cornerRadius: 25, style: .continuous)
+                .fill(LinearGradient(colors: [Color(red: 0.12, green: 0.28, blue: 0.98), Color(red: 0.34, green: 0.12, blue: 0.78)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                .frame(width: 88, height: 88)
+                .shadow(color: Color.blue.opacity(0.65), radius: 25, y: 8)
+                .shadow(color: Color.purple.opacity(0.35), radius: 38, y: 12)
+            RoundedRectangle(cornerRadius: 25, style: .continuous)
+                .stroke(.white.opacity(0.32), lineWidth: 1)
+                .frame(width: 88, height: 88)
+            Image(systemName: "cube.transparent")
+                .font(.system(size: 48, weight: .medium))
+                .symbolRenderingMode(.palette)
+                .foregroundStyle(.white, Color.acc)
+                .shadow(color: Color.acc.opacity(0.9), radius: 12)
+                .rotation3DEffect(.degrees(-12), axis: (x: 1, y: 0, z: 0))
+            Circle().fill(Color.acc).frame(width: 7, height: 7).blur(radius: 1)
+                .offset(x: 29, y: -29)
+                .shadow(color: Color.acc, radius: 8)
         }
+        .accessibilityLabel("Shape Melody app icon")
     }
 }
 
@@ -125,35 +132,103 @@ struct HomeView: View {
     @Binding var importing: Bool
 
     var body: some View {
-        ZStack {
-            Color.bg
-            RadialGradient(colors: [Color(red: 27 / 255, green: 42 / 255, blue: 138 / 255).opacity(0.4), .clear], center: UnitPoint(x: 0.1, y: -0.1), startRadius: 0, endRadius: 520)
-            RadialGradient(colors: [Color.acc.opacity(0.094), .clear], center: .topTrailing, startRadius: 0, endRadius: 440)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    HStack(spacing: 12) {
-                        Logo()
-                        Text("Shape Melody").font(.system(size: 24, weight: .heavy)).tracking(-0.5).frame(maxWidth: .infinity, alignment: .leading)
-                        GlassButton(symbol: "⚙", label: "Settings") { model.haptics.tick(); model.sheetOpen = true }
+        GeometryReader { geo in
+            ZStack {
+                Color.bg
+                RadialGradient(colors: [Color(red: 0.08, green: 0.22, blue: 0.88).opacity(0.48), .clear], center: UnitPoint(x: 0.15, y: 0.12), startRadius: 0, endRadius: 440)
+                RadialGradient(colors: [Color.purple.opacity(0.24), .clear], center: .bottomTrailing, startRadius: 0, endRadius: 420)
+                Circle().fill(Color.blue.opacity(0.10)).frame(width: 280, height: 280).blur(radius: 90).offset(x: 125, y: -geo.size.height * 0.25)
+
+                ScrollView {
+                    VStack(spacing: 0) {
+                        Spacer(minLength: 30)
+                        Logo().padding(.bottom, 24)
+                        Text("SHAPE MELODY")
+                            .font(.system(size: 12, weight: .heavy, design: .rounded))
+                            .tracking(3.2)
+                            .foregroundStyle(Color.acc)
+                            .padding(.bottom, 9)
+                        Text("See your music.\nFeel every beat.")
+                            .font(.system(size: 35, weight: .bold, design: .rounded))
+                            .tracking(-1.1)
+                            .multilineTextAlignment(.center)
+                            .lineSpacing(1)
+                            .foregroundStyle(.white)
+                            .shadow(color: Color.blue.opacity(0.28), radius: 18, y: 2)
+                        Text("Turn any song into a glowing, bouncing-cube light show.")
+                            .font(.system(size: 15))
+                            .multilineTextAlignment(.center)
+                            .foregroundStyle(Color.dim)
+                            .lineSpacing(4)
+                            .frame(maxWidth: 310)
+                            .padding(.top, 12)
+                            .padding(.bottom, 32)
+
+                        VStack(spacing: 12) {
+                            Button { model.haptics.tick(); importing = true } label: {
+                                HStack(spacing: 12) {
+                                    Image(systemName: "music.note").font(.system(size: 18, weight: .bold))
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("Choose a song").font(.system(size: 16, weight: .bold))
+                                        Text("Import audio from your device").font(.system(size: 12, weight: .medium)).opacity(0.78)
+                                    }
+                                    Spacer()
+                                    Image(systemName: "arrow.up.doc.fill").font(.system(size: 17, weight: .semibold))
+                                }
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 19)
+                                .frame(maxWidth: .infinity, minHeight: 68)
+                                .background(LinearGradient(colors: [Color(red: 0.16, green: 0.35, blue: 1), Color(red: 0.43, green: 0.20, blue: 0.94)], startPoint: .leading, endPoint: .trailing), in: RoundedRectangle(cornerRadius: 19, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 19, style: .continuous).stroke(.white.opacity(0.25), lineWidth: 1))
+                                .shadow(color: Color.blue.opacity(0.42), radius: 22, y: 8)
+                            }
+                            .buttonStyle(PressScale())
+
+                            Button { model.haptics.tick(); model.playDemo() } label: {
+                                HStack(spacing: 12) {
+                                    Image(systemName: "play.fill").font(.system(size: 16, weight: .bold)).foregroundStyle(Color.acc)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("Try the demo").font(.system(size: 15, weight: .semibold))
+                                        Text("Hear a sample melody").font(.system(size: 12)).foregroundStyle(Color.dim)
+                                    }
+                                    Spacer()
+                                    Image(systemName: "waveform").foregroundStyle(Color.acc.opacity(0.9))
+                                }
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 19)
+                                .frame(maxWidth: .infinity, minHeight: 62)
+                                .background(Color.white.opacity(0.065), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Color.white.opacity(0.12), lineWidth: 1))
+                            }
+                            .buttonStyle(PressScale())
+
+                            Button { model.haptics.tick(); model.sheetOpen = true } label: {
+                                HStack(spacing: 12) {
+                                    Image(systemName: "slider.horizontal.3").font(.system(size: 17, weight: .semibold))
+                                    Text("Customize experience").font(.system(size: 15, weight: .semibold))
+                                    Spacer()
+                                    Image(systemName: "chevron.right").font(.system(size: 12, weight: .bold)).foregroundStyle(Color.dim)
+                                }
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 19)
+                                .frame(maxWidth: .infinity, minHeight: 58)
+                                .background(Color.white.opacity(0.035), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Color.white.opacity(0.09), lineWidth: 1))
+                            }
+                            .buttonStyle(PressScale())
+                        }
+                        .frame(maxWidth: 420)
+
+                        Text("Only use music you have the right to play.")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(Color.dim.opacity(0.8))
+                            .padding(.top, 22)
+                        Spacer(minLength: 30)
                     }
-                    Text("Turn any song into a bouncing-cube light show.").foregroundStyle(Color.dim).padding(.top, 6).padding(.horizontal, 2).padding(.bottom, 18)
-                    HStack(spacing: 10) {
-                        Button { model.haptics.tick(); importing = true } label: {
-                            Text("Upload .mp3 / .wav").fontWeight(.bold).frame(maxWidth: .infinity).frame(height: 54)
-                                .background(LinearGradient(colors: [Color(red: 0x2a / 255, green: 0x5b / 255, blue: 1), Color(red: 0x7a / 255, green: 0x3c / 255, blue: 1)], startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 16))
-                        }.buttonStyle(PressScale())
-                        Button { model.haptics.tick(); model.playDemo() } label: {
-                            Text("Play demo").fontWeight(.bold).frame(maxWidth: .infinity).frame(height: 54)
-                                .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 16))
-                                .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.line, lineWidth: 1))
-                        }.buttonStyle(PressScale())
-                    }.padding(.top, 14).padding(.bottom, 6)
-                    Text("Only use music you have the right to play.").font(.system(size: 12.5)).foregroundStyle(Color.dim).padding(.horizontal, 2).padding(.top, 10)
+                    .padding(.horizontal, 24)
+                    .frame(maxWidth: .infinity)
+                    .frame(minHeight: geo.size.height)
                 }
-                .foregroundStyle(.white)
-                .frame(maxWidth: 640)
-                .padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 30)
-                .frame(maxWidth: .infinity)
             }
         }
         .ignoresSafeArea()
