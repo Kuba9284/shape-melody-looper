@@ -1,4 +1,6 @@
 import Foundation
+import CryptoKit
+import WebKit
 
 /// EXPERIMENTAL. YouTube has no public way to get a song's audio; this talks to the same internal "innertube" API the official
 /// apps use (search + player), the way yt-dlp does, straight from the phone: no Piped or any other middleman server.
@@ -27,6 +29,10 @@ enum YouTube {
     private static let ios = Client(name: "IOS", id: "5",
         body: ["clientName": "IOS", "clientVersion": "20.10.4", "deviceMake": "Apple", "deviceModel": "iPhone16,2", "osName": "iPhone", "osVersion": "18.3.2.22D82", "hl": "en", "gl": "US"],
         ua: "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)")
+    // The TV client accepts a signed-in session and, unlike the iOS/Android clients, has not needed a PO token for the stream itself.
+    private static let tv = Client(name: "TVHTML5", id: "7",
+        body: ["clientName": "TVHTML5", "clientVersion": "7.20250312.16.00", "hl": "en", "gl": "US"],
+        ua: "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version")
     private static let androidVR = Client(name: "ANDROID_VR", id: "28",
         body: ["clientName": "ANDROID_VR", "clientVersion": "1.60.19", "deviceMake": "Oculus", "deviceModel": "Quest 3", "osName": "Android", "osVersion": "12L", "androidSdkVersion": 32, "hl": "en", "gl": "US"],
         ua: "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip")
@@ -55,7 +61,25 @@ enum YouTube {
 
     // MARK: JSON helpers
 
-    private static func post(_ path: String, client: Client, body: [String: Any]) async throws -> [String: Any] {
+    // MARK: Google sign-in (cookies from the in-app web view)
+
+    struct Auth { let cookie: String; let sapisid: String }
+
+    /// The YouTube cookies of the web view the user signed in with, or nil when not signed in.
+    static func auth() async -> Auth? {
+        let all = await WKWebsiteDataStore.default().httpCookieStore.allCookies()
+        let yt = all.filter { $0.domain.contains("youtube.com") }
+        guard let sid = yt.first(where: { $0.name == "SAPISID" })?.value ?? yt.first(where: { $0.name == "__Secure-3PAPISID" })?.value else { return nil }
+        return Auth(cookie: yt.map { "\($0.name)=\($0.value)" }.joined(separator: "; "), sapisid: sid)
+    }
+
+    static func signOut() async {
+        let store = WKWebsiteDataStore.default()
+        let records = await store.dataRecords(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes())
+        await store.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), for: records.filter { $0.displayName.contains("youtube") || $0.displayName.contains("google") })
+    }
+
+    private static func post(_ path: String, client: Client, body: [String: Any], auth: Auth? = nil) async throws -> [String: Any] {
         var req = URLRequest(url: URL(string: "https://www.youtube.com/youtubei/v1/\(path)?prettyPrint=false")!)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -63,6 +87,14 @@ enum YouTube {
         req.setValue(client.id, forHTTPHeaderField: "X-YouTube-Client-Name")
         req.setValue(client.version, forHTTPHeaderField: "X-YouTube-Client-Version")
         req.setValue("https://www.youtube.com", forHTTPHeaderField: "Origin")
+        if let auth {
+            let ts = Int(Date().timeIntervalSince1970), origin = "https://www.youtube.com"
+            let digest = Insecure.SHA1.hash(data: Data("\(ts) \(auth.sapisid) \(origin)".utf8)).map { String(format: "%02x", $0) }.joined()
+            req.setValue("SAPISIDHASH \(ts)_\(digest)", forHTTPHeaderField: "Authorization")
+            req.setValue(auth.cookie, forHTTPHeaderField: "Cookie")
+            req.setValue("0", forHTTPHeaderField: "X-Goog-AuthUser")
+            req.setValue(origin, forHTTPHeaderField: "X-Origin")
+        }
         var b = body; b["context"] = ["client": client.body]
         req.httpBody = try JSONSerialization.data(withJSONObject: b)
         let (data, resp) = try await session.data(for: req)
@@ -109,8 +141,8 @@ enum YouTube {
     struct Stream { let url: URL; let size: Int?; let ua: String; let title: String; let seconds: Int }
 
     /// Asks the player endpoint, as one client, for an audio-only MP4 (AAC) stream with a plain URL.
-    private static func resolve(_ id: String, client: Client) async throws -> Stream {
-        let j = try await post("player", client: client, body: ["videoId": id, "contentCheckOk": true, "racyCheckOk": true])
+    private static func resolve(_ id: String, client: Client, auth: Auth?) async throws -> Stream {
+        let j = try await post("player", client: client, body: ["videoId": id, "contentCheckOk": true, "racyCheckOk": true], auth: auth)
         let ps = j["playabilityStatus"] as? [String: Any]
         if let st = ps?["status"] as? String, st != "OK" { throw YTError(text: "\(client.name): \(st) \((ps?["reason"] as? String) ?? "")") }
         let vd = j["videoDetails"] as? [String: Any]
@@ -132,9 +164,11 @@ enum YouTube {
     /// (iOS) for anything past the first megabyte. The Android VR client is asked first because it is the one that has not needed one.
     static func audioFile(_ id: String, progress: @escaping @Sendable (Double) -> Void) async throws -> (file: URL, title: String, seconds: Int) {
         var problems: [String] = []
-        for client in [androidVR, ios] {
+        let auth = await auth()
+        if auth == nil { problems.append("not signed in") }
+        for client in (auth != nil ? [tv, androidVR, ios] : [androidVR, ios]) {
             do {
-                let s = try await resolve(id, client: client)
+                let s = try await resolve(id, client: client, auth: client.name == "TVHTML5" || client.name == "WEB" ? auth : nil)
                 if s.seconds > 720 { var e = YTError(text: "That video is longer than 12 minutes."); e.fatal = true; throw e }
                 let f = try await download(s, progress: progress)
                 return (f, s.title, s.seconds)

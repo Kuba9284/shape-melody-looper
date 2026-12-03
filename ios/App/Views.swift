@@ -1,5 +1,6 @@
 import SwiftUI
 import PhotosUI
+import WebKit
 import UniformTypeIdentifiers
 import SMLCore
 
@@ -236,10 +237,22 @@ struct YouTubeSheet: View {
     @State private var results: [YTVideo] = []
     @State private var loading = false
     @State private var errorText: String?
+    @State private var signedIn = false
+    @State private var showSignIn = false
 
     var body: some View {
         NavigationStack {
             List {
+                Section {
+                    HStack {
+                        Image(systemName: signedIn ? "person.crop.circle.badge.checkmark" : "person.crop.circle").foregroundStyle(signedIn ? Color.acc : .secondary)
+                        Text(signedIn ? "Signed in to Google" : "Not signed in")
+                        Spacer()
+                        if signedIn { Button("Sign out") { Task { await YouTube.signOut(); signedIn = await YouTube.auth() != nil } }.buttonStyle(.bordered) }
+                        else { Button("Sign in…") { showSignIn = true }.buttonStyle(.bordered) }
+                    }
+                    if !signedIn { Text("YouTube now asks most phones to prove they are not a bot. Signing in once in the window that opens lets the app download audio. Use a secondary Google account if you can: automated use may get an account flagged.").font(.footnote).foregroundStyle(.secondary) }
+                }.listRowBackground(Color.white.opacity(0.07))
                 if let errorText {
                     Section { Text(errorText).font(.footnote).foregroundStyle(.red) }.listRowBackground(Color.white.opacity(0.07))
                 }
@@ -273,6 +286,8 @@ struct YouTubeSheet: View {
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { model.youtubeOpen = false }.fontWeight(.semibold) } }
         }
         .tint(.acc)
+        .task { signedIn = await YouTube.auth() != nil }
+        .sheet(isPresented: $showSignIn, onDismiss: { Task { signedIn = await YouTube.auth() != nil } }) { GoogleSignInView() }
     }
 
     private func go() {
@@ -287,6 +302,28 @@ struct YouTubeSheet: View {
             loading = false
         }
     }
+}
+
+struct GoogleSignInView: View {
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        NavigationStack {
+            SignInWebView().ignoresSafeArea(edges: .bottom)
+                .navigationTitle("Sign in").navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() }.fontWeight(.semibold) } }
+        }
+    }
+}
+
+private struct SignInWebView: UIViewRepresentable {
+    func makeUIView(context: Context) -> WKWebView {
+        let w = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())   // default (persistent) data store: the cookies survive
+        // Google refuses sign-in in embedded views that do not look like Safari
+        w.customUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1"
+        w.load(URLRequest(url: URL(string: "https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fm.youtube.com%2F")!))
+        return w
+    }
+    func updateUIView(_ uiView: WKWebView, context: Context) {}
 }
 
 // MARK: overlays
