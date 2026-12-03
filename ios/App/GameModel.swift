@@ -139,7 +139,7 @@ final class GameModel: ObservableObject {
         setBusy("Finding the notes…", 0)
         let sens = S.sens
         let A = await analyze(d, improved: S.detect == "improved")
-        let notes = Detector.pick(A, sens: sens, duration: T)
+        let notes = Detector.pick(A, sens: sens, duration: T, masking: S.detect == "improved")
         if notes.count < 2 { throw Fatal(text: "Couldn’t find enough notes in that audio.") }
         setBusy("Carving the cave…")
         let settings = S
@@ -264,7 +264,7 @@ final class GameModel: ObservableObject {
             self.buildGeneration += 1
             let gen = self.buildGeneration
             let L: SMLCore.Layout? = await Task.detached(priority: .userInitiated) {
-                let notes = Detector.pick(A, sens: settings.sens, duration: T)
+                let notes = Detector.pick(A, sens: settings.sens, duration: T, masking: settings.detect == "improved")
                 return LayoutGenerator(notes: notes, duration: T, settings: settings).build()
             }.value
             guard gen == self.buildGeneration, self.playing else { return }

@@ -208,13 +208,14 @@ final class ParityTests: XCTestCase {
             let x = syntheticNotes(times: truth, freqs: freqs, T: T, sr: sr, drone: drone)
             for improved in [false, true] {
                 let A = Detector.analyze(channels: [x], sampleRate: sr, improved: improved)
-                let s = score(Detector.pick(A, sens: 0.5, duration: T), truth)
+                let s = score(Detector.pick(A, sens: 0.5, duration: T, masking: improved), truth)
                 print("DETECT drone=\(drone) improved=\(improved) recall=\(s.recall) precision=\(s.precision) medianErr=\(s.medianErr)")
                 if !drone {
-                    let f = Detector.pick(A, sens: 0.5, duration: T)
+                    let f = Detector.pick(A, sens: 0.5, duration: T, masking: improved)
                     print("DETECT times improved=\(improved): " + f.prefix(14).map { String(format: "%.3f", $0.t) }.joined(separator: " ") + " | strengths " + f.prefix(14).map { String(format: "%.2f", $0.strength) }.joined(separator: " "))
                     XCTAssertGreaterThan(s.recall, 0.9, "clean notes, improved=\(improved)")
                     XCTAssertLessThan(s.medianErr, 0.045, "timing, improved=\(improved)")
+                    if improved { XCTAssertGreaterThan(s.precision, 0.85, "improved mode should not invent notes") }
                 }
             }
         }

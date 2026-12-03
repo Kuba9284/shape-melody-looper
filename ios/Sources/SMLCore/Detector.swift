@@ -117,7 +117,10 @@ public enum Detector {
     }
 
     /// Cheap step, re-run whenever the sensitivity changes. `T` is the song duration (the web version reads a global).
-    public static func pick(_ A: Analysis, sens: Double, duration T: Double) -> [Note] {
+    /// `masking` (native-only, used by the Improved mode): a weak onset shortly after a much stronger one is dropped. On plucked notes the
+    /// flux shows a faint ghost about 100 ms after every real onset (measured in CI on synthetic notes: strength 0.1-0.3 of the real
+    /// one), which made the cube bounce on notes that were not there. Real fast passages have similar strengths and are unaffected.
+    public static func pick(_ A: Analysis, sens: Double, duration T: Double, masking: Bool = false) -> [Note] {
         let F = A.F, PF = A.PF, SR = A.sampleRate, n = F.count
         let d = 0.55 - 0.5 * sens, w = 10
         var pre = [Double](repeating: 0, count: n + 1)
@@ -139,6 +142,7 @@ public enum Detector {
             let p2 = Double(PF[i + 2]), p0 = Double(PF[i])
             let f = p2 != 0 ? p2 : (p0 != 0 ? p0 : 220)
             let pc = ((12 * log2(f / 261.63)).truncatingRemainder(dividingBy: 12) + 12).truncatingRemainder(dividingBy: 12)
+            if masking, let last = out.last, t - last.t < 0.15, v < 0.35 * last.strength { continue }
             out.append(Note(t: t, f: f, hue: Int(jsRound(pc / 12 * 360)), strength: v))
         }
         return out
