@@ -16,6 +16,8 @@ final class GameModel: ObservableObject {
     @Published var toastText: String?
     @Published var customImage: UIImage?
     @Published var cubeImage: UIImage?
+    @Published var youtubeOpen = false
+    @Published var ready = false          // false while the loading screen is up
 
     let audio = AudioEngine()
     let renderer = GameRenderer()
@@ -23,6 +25,8 @@ final class GameModel: ObservableObject {
     let haptics = Haptics()
 
     private var analysis: Detector.Analysis?
+    private var decoded: DecodedAudio?
+    private var demoSamples: [Float]?
     private var duration = 0.0
     private var rebuildTask: Task<Void, Never>?
     private var hudTask: Task<Void, Never>?
@@ -107,7 +111,8 @@ final class GameModel: ObservableObject {
     func playDemo() {
         Task {
             setBusy("Making a demo song…")
-            let d = await Task.detached(priority: .userInitiated) { AudioEngine.mono(Demo.make(), sampleRate: Demo.sampleRate) }.value
+            let cached = demoSamples
+            let d = await Task.detached(priority: .userInitiated) { AudioEngine.mono(cached ?? Demo.make(), sampleRate: Demo.sampleRate) }.value
             do { try await use(d, name: "Demo melody") } catch {
                 setBusy(nil)
                 toast(message(for: error, fallback: "Couldn’t make the demo."))
@@ -121,6 +126,7 @@ final class GameModel: ObservableObject {
         switch error {
         case let f as Fatal: return f.text
         case AudioError.tooLong: return "That song is longer than 12 minutes."
+        case let y as YTError: return y.text
         default: return fallback
         }
     }
@@ -132,13 +138,7 @@ final class GameModel: ObservableObject {
         if T > 720 { throw AudioError.tooLong }
         setBusy("Finding the notes…", 0)
         let sens = S.sens
-        let A: Detector.Analysis = await Task.detached(priority: .userInitiated) {
-            let b = d.buffer, n = Int(b.frameLength), ch = Int(b.format.channelCount)
-            let ptrs = (0..<ch).map { UnsafeBufferPointer(start: b.floatChannelData![$0], count: n) }
-            return Detector.analyze(pointers: ptrs, sampleRate: b.format.sampleRate) { p in
-                Task { @MainActor in self.busyProgress = p * 100 }
-            }
-        }.value
+        let A = await analyze(d, improved: S.detect == "improved")
         let notes = Detector.pick(A, sens: sens, duration: T)
         if notes.count < 2 { throw Fatal(text: "Couldn’t find enough notes in that audio.") }
         setBusy("Carving the cave…")
@@ -146,7 +146,7 @@ final class GameModel: ObservableObject {
         let L = await Task.detached(priority: .userInitiated) { LayoutGenerator(notes: notes, duration: T, settings: settings).build() }.value
         guard let L else { throw Fatal(text: "Couldn’t fit a layout. Try a bigger note spacing in Settings.") }
 
-        analysis = A; duration = T
+        analysis = A; duration = T; decoded = d
         audio.load(d)
         audio.volume = Float(S.vol)
         renderer.setLayout(L, duration: T)
@@ -154,6 +154,63 @@ final class GameModel: ObservableObject {
         audio.play()
         showHud()
         setBusy(nil)
+    }
+
+    private func analyze(_ d: DecodedAudio, improved: Bool) async -> Detector.Analysis {
+        await Task.detached(priority: .userInitiated) {
+            let b = d.buffer, n = Int(b.frameLength), ch = Int(b.format.channelCount)
+            let ptrs = (0..<ch).map { UnsafeBufferPointer(start: b.floatChannelData![$0], count: n) }
+            return Detector.analyze(pointers: ptrs, sampleRate: b.format.sampleRate, improved: improved) { p in
+                Task { @MainActor in self.busyProgress = p * 100 }
+            }
+        }.value
+    }
+
+    /// The detection mode was switched while a song is playing: analyse the same audio again, then rebuild.
+    private func reanalyze() {
+        guard playing, let d = decoded else { return }
+        rebuildTask?.cancel()
+        let improved = S.detect == "improved"
+        Task {
+            setBusy("Finding the notes…", 0)
+            analysis = await analyze(d, improved: improved)
+            setBusy(nil)
+            scheduleRebuild()
+        }
+    }
+
+    // MARK: YouTube (experimental, no middleman server)
+
+    func playYouTube(_ v: YTVideo) {
+        youtubeOpen = false
+        audio.configureSession()
+        Task {
+            setBusy("Finding the audio…")
+            var file: URL?
+            defer { if let file { try? FileManager.default.removeItem(at: file) } }
+            do {
+                let s = try await YouTube.resolve(v.id)
+                if s.seconds > 720 { throw AudioError.tooLong }
+                setBusy("Downloading…", 0)
+                let f = try await YouTube.download(s) { p in Task { @MainActor in self.busyProgress = p * 100 } }
+                file = f
+                setBusy("Reading audio…")
+                let d = try await Task.detached(priority: .userInitiated) { try AudioEngine.decode(f) }.value
+                try await use(d, name: v.title.isEmpty ? s.title : v.title)
+            } catch {
+                setBusy(nil)
+                toast(message(for: error, fallback: "Couldn’t play that video."), seconds: 9)
+            }
+        }
+    }
+
+    /// Runs behind the loading screen: builds the demo audio once so "Play Demo" starts instantly, and touches the textures.
+    func warmUp() async {
+        let start = Date()
+        demoSamples = await Task.detached(priority: .utility) { Demo.make() }.value
+        let left = 1.7 - Date().timeIntervalSince(start)      // keep the loading screen up long enough to read as intentional
+        if left > 0 { try? await Task.sleep(for: .seconds(left)) }
+        ready = true
     }
 
     // MARK: transport
@@ -183,6 +240,7 @@ final class GameModel: ObservableObject {
     func changed(_ key: String, rebuilds: Bool) {
         saveSettings()
         if key == "vol" { audio.volume = Float(S.vol) }
+        if key == "detect" { reanalyze(); return }
         if ["wall", "wallTex", "floorTex"].contains(key) { tex.refresh(S, custom: customImage) }
         if ["cubeTex", "cubeColor"].contains(key) { tex.refreshCube(S, custom: cubeImage) }
         if rebuilds { scheduleRebuild() }

@@ -143,8 +143,8 @@ final class GameRenderer {
             g.restoreGState()
         }
 
-        // pegs
-        for q in L.pegs {
+        // pegs (the setting can hide them, so the next hit is not given away; the walls are still there)
+        for q in (S.showPegs > 0 ? L.pegs : []) {
             let x0 = X(q.r.x0), y0 = Y(q.r.y0), x1 = X(q.r.x1), y1 = Y(q.r.y1)
             if x1 < -30 || y1 < -30 || x0 > W + 30 || y0 > Hh + 30 { continue }
             let lit = t >= q.t, fl = lit ? exp(-5 * (t - q.t)) : 0.0
@@ -236,7 +236,8 @@ final class GameRenderer {
             g.setStrokeColor(col)
             // native tweak: the outline keeps its width on a hit (the web thickens it by up to 4x); with fast songs that read as the cube shaking. The hit shows as light only.
             g.setLineWidth(max(1, s * (A.small ? 0.9 : 1.2) * max(0.3, sc)))
-            if S.cube != "outline" {
+            let showOutline = S.outline > 0
+            if S.cube != "outline" || !showOutline {   // with the outline off, the "outline" style falls back to a glass fill so the cube stays visible
                 g.setFillColor(S.cube == "solid" ? col : ui.withAlphaComponent(0.28).cgColor)
                 g.fill(box)
             }
@@ -248,9 +249,11 @@ final class GameRenderer {
                 g.restoreGState()
             }
             if A.pulse > 0.05 { g.setFillColor(Palette.rgb(255, 245, 170, A.pulse * 0.6)); g.fill(box) }
-            g.stroke(box)
-            if gf != 0 { g.stroke(box) }
-            if gl >= 3 { g.stroke(box) }
+            if showOutline {
+                g.stroke(box)
+                if gf != 0 { g.stroke(box) }
+                if gl >= 3 { g.stroke(box) }
+            }
             g.restoreGState()
         }
 

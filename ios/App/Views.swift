@@ -35,6 +35,15 @@ struct ContentView: View {
             if !model.playing { HomeView(model: model, importing: $importing).transition(.opacity) }
             if let m = model.busyText { BusyView(text: m, progress: model.busyProgress) }
             ToastView(text: model.toastText)
+            if !model.ready { SplashView().transition(.opacity).zIndex(10) }
+        }
+        .task { await model.warmUp() }
+        .animation(.easeOut(duration: 0.45), value: model.ready)
+        .sheet(isPresented: $model.youtubeOpen) {
+            YouTubeSheet(model: model)
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+                .presentationBackground(Color.panel)
         }
         .preferredColorScheme(.dark)
         .statusBarHidden(model.playing)
@@ -155,7 +164,7 @@ struct HomeView: View {
                     VStack(spacing: 20) {
                         AppMark(size: 120)
                         VStack(spacing: 8) {
-                            Text("Shape Melody").font(.system(size: 34, weight: .heavy, design: .rounded)).tracking(-0.4)
+                            Text("Cavebeat").font(.system(size: 36, weight: .heavy, design: .rounded)).tracking(-0.4)
                             Text("Turn any song into a bouncing-cube light show.")
                                 .font(.system(size: 16)).foregroundStyle(Color.dim).multilineTextAlignment(.center)
                         }
@@ -163,6 +172,7 @@ struct HomeView: View {
                     Spacer(minLength: 28)
                     VStack(spacing: 12) {
                         MenuButton(title: "Choose a Song", symbol: "music.note.list", kind: .primary) { model.haptics.tick(); importing = true }
+                        MenuButton(title: "YouTube", symbol: "play.rectangle.fill", kind: .secondary) { model.haptics.tick(); model.youtubeOpen = true }
                         MenuButton(title: "Play Demo", symbol: "play.fill", kind: .secondary) { model.haptics.tick(); model.playDemo() }
                         MenuButton(title: "Settings", symbol: "slider.horizontal.3", kind: .secondary) { model.haptics.tick(); model.sheetOpen = true }
                     }
@@ -184,6 +194,97 @@ struct HomeView: View {
                 RadialGradient(colors: [Color(red: 27 / 255, green: 42 / 255, blue: 138 / 255).opacity(0.55), .clear], center: UnitPoint(x: 0.15, y: 0.0), startRadius: 0, endRadius: 560)
                 RadialGradient(colors: [Color.acc.opacity(0.12), .clear], center: .bottomTrailing, startRadius: 0, endRadius: 460)
             }.ignoresSafeArea()
+        }
+    }
+}
+
+// MARK: loading screen
+
+struct SplashView: View {
+    @State private var shown = false
+    @State private var fill = 0.0
+    var body: some View {
+        ZStack {
+            Color.bg.ignoresSafeArea()
+            RadialGradient(colors: [Color(red: 27 / 255, green: 42 / 255, blue: 138 / 255).opacity(0.6), .clear], center: .center, startRadius: 0, endRadius: 420).ignoresSafeArea()
+            VStack(spacing: 22) {
+                Image("Logo").resizable().scaledToFit().frame(width: 140, height: 140)
+                    .clipShape(RoundedRectangle(cornerRadius: 140 * 0.2237, style: .continuous))
+                    .shadow(color: Color.acc.opacity(0.45), radius: 30)
+                    .scaleEffect(shown ? 1 : 0.82).opacity(shown ? 1 : 0)
+                Text("Cavebeat").font(.system(size: 30, weight: .heavy, design: .rounded)).foregroundStyle(.white).opacity(shown ? 1 : 0)
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.white.opacity(0.12))
+                    Capsule().fill(Color.acc).frame(width: 160 * fill)
+                }.frame(width: 160, height: 4).opacity(shown ? 1 : 0)
+            }
+        }
+        .onAppear {
+            withAnimation(.easeOut(duration: 0.6)) { shown = true }
+            withAnimation(.easeInOut(duration: 1.6)) { fill = 1 }
+        }
+        .accessibilityLabel("Loading")
+    }
+}
+
+// MARK: YouTube (experimental)
+
+@MainActor
+struct YouTubeSheet: View {
+    @ObservedObject var model: GameModel
+    @State private var query = ""
+    @State private var results: [YTVideo] = []
+    @State private var loading = false
+    @State private var error: String?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if let error {
+                    Section { Text(error).font(.footnote).foregroundStyle(.red) }.listRowBackground(Color.white.opacity(0.07))
+                }
+                if results.isEmpty && !loading && error == nil {
+                    Section {
+                        Text("Search for a song, or paste a YouTube link, then tap Search.")
+                        Text("Experimental: this talks to YouTube directly from your phone, without any helper server. It can stop working whenever YouTube changes something, and it is against YouTube’s terms. Only use it for videos you have the right to play.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }.listRowBackground(Color.white.opacity(0.07))
+                }
+                ForEach(results) { v in
+                    Button { model.haptics.tick(); model.playYouTube(v) } label: {
+                        HStack(spacing: 12) {
+                            AsyncImage(url: v.thumbnail) { $0.resizable().scaledToFill() } placeholder: { Color.white.opacity(0.08) }
+                                .frame(width: 96, height: 54).clipShape(RoundedRectangle(cornerRadius: 8))
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(v.title).font(.system(size: 15, weight: .semibold)).foregroundStyle(.white).lineLimit(2).multilineTextAlignment(.leading)
+                                Text([v.channel, v.length].filter { !$0.isEmpty }.joined(separator: " · ")).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                            }
+                        }
+                    }
+                    .listRowBackground(Color.white.opacity(0.07))
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(Color.panel)
+            .overlay { if loading { ProgressView().controlSize(.large) } }
+            .navigationTitle("YouTube").navigationBarTitleDisplayMode(.inline)
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search or paste a link")
+            .onSubmit(of: .search) { go() }
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { model.youtubeOpen = false }.fontWeight(.semibold) } }
+        }
+        .tint(.acc)
+    }
+
+    private func go() {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return }
+        if let id = YouTube.videoID(from: q) { model.playYouTube(YTVideo(id: id, title: "", channel: "", length: "")); return }
+        loading = true; error = nil
+        Task {
+            do { results = try await YouTube.search(q) }
+            catch let e as YTError { results = []; error = e.text }
+            catch { results = []; error = "Search failed: \(error.localizedDescription)" }
+            loading = false
         }
     }
 }

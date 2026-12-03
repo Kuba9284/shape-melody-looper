@@ -18,6 +18,10 @@ public final class LayoutGenerator {
     private var SGm: [Int: [Int]] = [:]   // cave grid: cell key -> cave ids
     private var PGm: [Int: [Int]] = [:]   // peg grid:  cell key -> peg ids
     private let GC = 64.0
+    /// Free-standing walls (native-only, `S.walls == "tight"`): small rectangles that may sit anywhere along the cube's contact face
+    /// (centred or slid to either side) instead of one fixed 26-unit peg centred on the cube. Smaller, offset walls collide with fewer
+    /// earlier flights, so the search finds a path for notes much closer together. Classic mode is the web algorithm, untouched.
+    private var tight: Bool { S.walls == "tight" }
 
     public init(notes: [Note], duration: Double, settings: Settings) {
         ALL = notes; T = duration; S = settings
@@ -63,8 +67,20 @@ public final class LayoutGenerator {
     private func gen(_ A: Actor, _ x0: Double, _ y0: Double, _ t0: Double, _ sx0: Double, _ sy0: Double, _ limit: Int, _ rnd: Mulberry) -> Bool {
         let sq = A.sq, pw = A.pw, ph = A.ph, NN = A.notes, n = NN.count
         var st: [GenNode] = [GenNode(x: x0, y: y0, sx: sx0, sy: sy0, tp: t0)]
+        if tight { st[0].opts = [0, 1, 2, 3, 4, 5] }
         var steps = 0, d = 0
-        func ord(_ o: [Int]) -> [Int] { rnd.next() < S.turn / 100 ? [o[1], o[0]] : o }
+        // option code o: axis = o & 1 (0 flips x, 1 flips y), variant = o >> 1 (0 centred, 1 slid +, 2 slid -; tight mode only)
+        let tight = self.tight
+        let tpw = tight ? max(2.5, pw * 0.8) : pw, tph = tight ? max(6, ph * 0.55) : ph
+        let slide = tight ? tph * 0.55 : 0
+        func ord(_ o: [Int]) -> [Int] {
+            if !tight { return rnd.next() < S.turn / 100 ? [o[1], o[0]] : o }
+            let axes = rnd.next() < S.turn / 100 ? [1, 0] : [0, 1]
+            let vars = rnd.next() < 0.5 ? [0, 1, 2] : [0, 2, 1]
+            var out: [Int] = []
+            for a in axes { for v in vars { out.append(a + 2 * v) } }
+            return out
+        }
         func undo(_ k: Int) {
             let nd = st[k]
             gDel(&SGm, nd.seg, nd.cid); gDel(&PGm, nd.peg, nd.pid)
@@ -80,11 +96,12 @@ public final class LayoutGenerator {
             var done = false
             if Q.segOK {
                 var oi = Q.oi
-                while oi < 2 && !done {
-                    let a = Q.opts[oi], sg = a == 0 ? Q.sx : Q.sy
+                while oi < Q.opts.count && !done {
+                    let o = Q.opts[oi], a = o & 1, vr = o >> 1, sg = a == 0 ? Q.sx : Q.sy
+                    let off = vr == 0 ? 0.0 : (vr == 1 ? slide : -slide)
                     let peg: Rect = a == 0
-                        ? Rect(sg > 0 ? ex + sq : ex - sq - pw, ey - ph / 2, sg > 0 ? ex + sq + pw : ex - sq, ey + ph / 2)
-                        : Rect(ex - ph / 2, sg > 0 ? ey + sq : ey - sq - pw, ex + ph / 2, sg > 0 ? ey + sq + pw : ey - sq)
+                        ? Rect(sg > 0 ? ex + sq : ex - sq - tpw, ey - tph / 2 + off, sg > 0 ? ex + sq + tpw : ex - sq, ey + tph / 2 + off)
+                        : Rect(ex - tph / 2 + off, sg > 0 ? ey + sq : ey - sq - tpw, ex + tph / 2 + off, sg > 0 ? ey + sq + tpw : ey - sq)
                     if gHit(SGm, caves, peg) || peg.hits(seg) { oi += 1; continue }   // a peg may not sit inside any cave already carved
                     let hue = pegHue(h, pegs.count)
                     Q.cid = caves.count; Q.pid = pegs.count; Q.seg = seg; Q.peg = peg
@@ -113,7 +130,7 @@ public final class LayoutGenerator {
         U = S.speed; SQ = S.size / 2; PW = 7 * S.size / 22; PH = 26 * S.size / 22
         SEED = UInt32(truncatingIfNeeded: Int(Double(ALL.count * 7919) + jsRound(T * 1000)))
         for mul in [1.0, 1.4, 2.0, 3.0, 4.5] {
-            let mg = S.gap * mul
+            let mg = (tight ? max(0.04, S.gap * 0.5) : S.gap) * mul   // tight walls make half the spacing workable
             caves = []; pegs = []; SGm = [:]; PGm = [:]
             var lt = -9.0
             var mn: [Note] = [], ex: [Note] = []

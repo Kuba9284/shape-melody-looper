@@ -48,19 +48,24 @@ public enum Detector {
     }
 
     /// Convenience for tests and small inputs (copies the channels).
-    public static func analyze(channels: [[Float]], sampleRate SR: Double, progress: ((Double) -> Void)? = nil) -> Analysis {
+    public static func analyze(channels: [[Float]], sampleRate SR: Double, improved: Bool = false, progress: ((Double) -> Void)? = nil) -> Analysis {
         let ptrs = channels.map { c -> UnsafeMutableBufferPointer<Float> in
             let p = UnsafeMutableBufferPointer<Float>.allocate(capacity: c.count)
             _ = p.initialize(from: c)
             return p
         }
         defer { ptrs.forEach { $0.deallocate() } }
-        return analyze(pointers: ptrs.map { UnsafeBufferPointer($0) }, sampleRate: SR, progress: progress)
+        return analyze(pointers: ptrs.map { UnsafeBufferPointer($0) }, sampleRate: SR, improved: improved, progress: progress)
     }
 
     /// Heavy step, once per song. Independent of settings. Reads the decoded channels in place (no copy), so a
     /// 12-minute stereo song is not duplicated in memory.
-    public static func analyze(pointers channels: [UnsafeBufferPointer<Float>], sampleRate SR: Double, progress: ((Double) -> Void)? = nil) -> Analysis {
+    /// `improved` (native-only) changes how the flux is computed, never `pick`:
+    ///  - adaptive whitening: each bin is divided by its own slowly decaying peak (about 1.5 s), so a quiet new note on top of a loud
+    ///    sustained sound or a loud bass still shows up instead of being masked by it;
+    ///  - SuperFlux reference: the previous frame is max-filtered over neighbouring bins, so vibrato and pitch glides stop counting as onsets.
+    /// With `improved == false` the numbers are exactly the web's (the parity tests check that).
+    public static func analyze(pointers channels: [UnsafeBufferPointer<Float>], sampleRate SR: Double, improved: Bool = false, progress: ((Double) -> Void)? = nil) -> Analysis {
         let L = channels.first?.count ?? 0, ch = Double(channels.count)
         var m = [Float](repeating: 0, count: L)
         for c in channels { for i in 0..<L { m[i] = Float(Double(m[i]) + Double(c[i]) / ch) } }
@@ -70,6 +75,8 @@ public enum Detector {
         let win: [Float] = (0..<N).map { Float(0.5 - 0.5 * cos(2 * Double.pi * Double($0) / Double(N))) }
         var re = [Float](repeating: 0, count: N), im = [Float](repeating: 0, count: N)
         var prev = [Float](repeating: 0, count: kmax + 1), cur = [Float](repeating: 0, count: kmax + 1)
+        var wp = [Double](repeating: 2, count: kmax + 1)          // whitening peaks (improved mode)
+        let decay = exp(-Double(HOP) / (SR * 1.5))
         var F = [Float](repeating: 0, count: nf), PF = [Float](repeating: 0, count: nf)
         m.withUnsafeBufferPointer { mp in
             re.withUnsafeMutableBufferPointer { rp in
@@ -80,8 +87,16 @@ public enum Detector {
                         var fl = 0.0, pk = 0, pm = 0.0
                         for k in 0...kmax {
                             let mg = hypot(Double(rp[k]), Double(ip[k]))
-                            cur[k] = Float(log1p(10 * mg))
-                            let d = Double(cur[k]) - Double(prev[k])
+                            var d: Double
+                            if improved {
+                                wp[k] = max(wp[k] * decay, mg, 2)
+                                cur[k] = Float(log1p(10 * mg / wp[k]))
+                                let ref = max(prev[k], k > 0 ? prev[k - 1] : 0, k < kmax ? prev[k + 1] : 0)
+                                d = Double(cur[k]) - Double(ref)
+                            } else {
+                                cur[k] = Float(log1p(10 * mg))
+                                d = Double(cur[k]) - Double(prev[k])
+                            }
                             if d > 0 { fl += d }
                             if k >= k0 && k <= k1 && mg > pm { pm = mg; pk = k }
                         }

@@ -1,0 +1,173 @@
+import Foundation
+
+/// EXPERIMENTAL. YouTube has no public way to get a song's audio; this talks to the same internal "innertube" API the official
+/// apps use (search + player), the way yt-dlp does, straight from the phone: no Piped or any other middleman server.
+/// It is against YouTube's terms of service, it breaks whenever YouTube changes the API or starts requiring new tokens, and it has
+/// NEVER been run against the live service by the person who wrote it (the build environment has no access). Every failure is
+/// reported with the exact step and HTTP status so it can be fixed from the message.
+struct YTVideo: Identifiable, Hashable {
+    let id: String          // video id
+    let title: String
+    let channel: String
+    let length: String      // "3:45" or ""
+    var thumbnail: URL { URL(string: "https://i.ytimg.com/vi/\(id)/mqdefault.jpg")! }
+}
+
+struct YTError: Error { let text: String }
+
+enum YouTube {
+    private struct Client {
+        let name: String, id: String, body: [String: Any], ua: String
+        var version: String { body["clientVersion"] as? String ?? "" }
+    }
+
+    // Client identities as yt-dlp used them in early 2025. They go stale: if YouTube rejects them, bump these first.
+    private static let web = Client(name: "WEB", id: "1", body: ["clientName": "WEB", "clientVersion": "2.20250101.01.00", "hl": "en", "gl": "US"],
+                                    ua: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1")
+    private static let ios = Client(name: "IOS", id: "5",
+        body: ["clientName": "IOS", "clientVersion": "20.10.4", "deviceMake": "Apple", "deviceModel": "iPhone16,2", "osName": "iPhone", "osVersion": "18.3.2.22D82", "hl": "en", "gl": "US"],
+        ua: "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)")
+    private static let androidVR = Client(name: "ANDROID_VR", id: "28",
+        body: ["clientName": "ANDROID_VR", "clientVersion": "1.60.19", "deviceMake": "Oculus", "deviceModel": "Quest 3", "osName": "Android", "osVersion": "12L", "androidSdkVersion": 32, "hl": "en", "gl": "US"],
+        ua: "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip")
+
+    private static let session: URLSession = {
+        let c = URLSessionConfiguration.ephemeral
+        c.timeoutIntervalForRequest = 25; c.waitsForConnectivity = false
+        return URLSession(configuration: c)
+    }()
+
+    // MARK: input parsing
+
+    /// Video id from a pasted link (watch?v=, youtu.be/, shorts/, embed/, music.youtube.com) or a bare 11-character id.
+    static func videoID(from text: String) -> String? {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let idChars = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-")
+        func valid(_ s: String) -> Bool { s.count == 11 && s.unicodeScalars.allSatisfy { idChars.contains($0) } }
+        if valid(t) { return t }
+        guard let u = URLComponents(string: t), let host = u.host?.lowercased(), host.contains("youtube.com") || host == "youtu.be" || host.hasSuffix(".youtu.be") else { return nil }
+        if let v = u.queryItems?.first(where: { $0.name == "v" })?.value, valid(v) { return v }
+        let parts = u.path.split(separator: "/").map(String.init)
+        if host.contains("youtu.be"), let f = parts.first, valid(f) { return f }
+        if parts.count >= 2, ["shorts", "embed", "live", "v"].contains(parts[0]), valid(parts[1]) { return parts[1] }
+        return nil
+    }
+
+    // MARK: JSON helpers
+
+    private static func post(_ path: String, client: Client, body: [String: Any]) async throws -> [String: Any] {
+        var req = URLRequest(url: URL(string: "https://www.youtube.com/youtubei/v1/\(path)?prettyPrint=false")!)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue(client.ua, forHTTPHeaderField: "User-Agent")
+        req.setValue(client.id, forHTTPHeaderField: "X-YouTube-Client-Name")
+        req.setValue(client.version, forHTTPHeaderField: "X-YouTube-Client-Version")
+        req.setValue("https://www.youtube.com", forHTTPHeaderField: "Origin")
+        var b = body; b["context"] = ["client": client.body]
+        req.httpBody = try JSONSerialization.data(withJSONObject: b)
+        let (data, resp) = try await session.data(for: req)
+        let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        guard code == 200 else { throw YTError(text: "YouTube \(path) answered HTTP \(code) (\(client.name)).") }
+        guard let j = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw YTError(text: "YouTube \(path): unreadable answer.") }
+        return j
+    }
+
+    /// Every value stored under `key`, anywhere in the tree (the search page layout changes often; this does not care where things are).
+    private static func collect(_ any: Any, key: String, into out: inout [[String: Any]]) {
+        if let d = any as? [String: Any] {
+            for (k, v) in d {
+                if k == key, let m = v as? [String: Any] { out.append(m) } else { collect(v, key: key, into: &out) }
+            }
+        } else if let a = any as? [Any] { for v in a { collect(v, key: key, into: &out) } }
+    }
+
+    private static func text(_ any: Any?) -> String {
+        guard let d = any as? [String: Any] else { return "" }
+        if let s = d["simpleText"] as? String { return s }
+        if let runs = d["runs"] as? [[String: Any]] { return runs.compactMap { $0["text"] as? String }.joined() }
+        return ""
+    }
+
+    // MARK: search
+
+    static func search(_ query: String) async throws -> [YTVideo] {
+        let j = try await post("search", client: web, body: ["query": query, "params": "EgIQAQ%3D%3D"])   // filter: videos only
+        var found: [[String: Any]] = []
+        collect(j, key: "videoRenderer", into: &found)
+        var seen = Set<String>(), out: [YTVideo] = []
+        for r in found {
+            guard let id = r["videoId"] as? String, seen.insert(id).inserted else { continue }
+            let ch = text(r["ownerText"]).isEmpty ? text(r["longBylineText"]) : text(r["ownerText"])
+            out.append(YTVideo(id: id, title: text(r["title"]), channel: ch, length: text(r["lengthText"])))
+        }
+        if out.isEmpty { throw YTError(text: "No videos found (or YouTube changed its search answer).") }
+        return out
+    }
+
+    // MARK: stream lookup
+
+    struct Stream { let url: URL; let size: Int?; let ua: String; let title: String; let seconds: Int }
+
+    /// Asks the player endpoint, with each client in turn, for an audio-only MP4 (AAC) stream with a plain URL.
+    static func resolve(_ id: String) async throws -> Stream {
+        var problems: [String] = []
+        for client in [ios, androidVR] {
+            do {
+                let j = try await post("player", client: client, body: ["videoId": id, "contentCheckOk": true, "racyCheckOk": true])
+                let ps = j["playabilityStatus"] as? [String: Any]
+                if let st = ps?["status"] as? String, st != "OK" {
+                    problems.append("\(client.name): \(st) \((ps?["reason"] as? String) ?? "")"); continue
+                }
+                let vd = j["videoDetails"] as? [String: Any]
+                let secs = Int((vd?["lengthSeconds"] as? String) ?? "") ?? 0
+                let title = (vd?["title"] as? String) ?? "YouTube"
+                let sd = j["streamingData"] as? [String: Any]
+                let formats = ((sd?["adaptiveFormats"] as? [[String: Any]]) ?? []) + ((sd?["formats"] as? [[String: Any]]) ?? [])
+                // audio/mp4 decodes with AVFoundation; webm/opus does not. Prefer audio-only, ~128 kbps.
+                let audio = formats.filter { (($0["mimeType"] as? String) ?? "").hasPrefix("audio/mp4") && $0["url"] is String }
+                    .sorted { abs(($0["bitrate"] as? Int ?? 0) - 130_000) < abs(($1["bitrate"] as? Int ?? 0) - 130_000) }
+                if let f = audio.first, let s = f["url"] as? String, let u = URL(string: s) {
+                    return Stream(url: u, size: Int((f["contentLength"] as? String) ?? ""), ua: client.ua, title: title, seconds: secs)
+                }
+                // last resort: a muxed mp4 (video + audio); AVAudioFile can still read its audio track
+                if let f = formats.first(where: { (($0["mimeType"] as? String) ?? "").hasPrefix("video/mp4") && $0["url"] is String && $0["audioQuality"] != nil }),
+                   let s = f["url"] as? String, let u = URL(string: s) {
+                    return Stream(url: u, size: Int((f["contentLength"] as? String) ?? ""), ua: client.ua, title: title, seconds: secs)
+                }
+                problems.append("\(client.name): no audio stream with a plain URL (needs a token)")
+            } catch let e as YTError { problems.append(e.text) } catch { problems.append("\(client.name): \(error.localizedDescription)") }
+        }
+        throw YTError(text: "Couldn’t get the audio. " + problems.joined(separator: " | "))
+    }
+
+    // MARK: download
+
+    /// Downloads in 1 MiB ranges (googlevideo throttles or rejects long single requests) into a temp .m4a file.
+    static func download(_ s: Stream, progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
+        let dest = FileManager.default.temporaryDirectory.appendingPathComponent("yt-\(UUID().uuidString).m4a")
+        FileManager.default.createFile(atPath: dest.path, contents: nil)
+        let h = try FileHandle(forWritingTo: dest)
+        defer { try? h.close() }
+        let chunk = 1 << 20
+        var offset = 0
+        while true {
+            var req = URLRequest(url: s.url)
+            req.setValue(s.ua, forHTTPHeaderField: "User-Agent")
+            req.setValue("bytes=\(offset)-\(offset + chunk - 1)", forHTTPHeaderField: "Range")
+            let (data, resp) = try await session.data(for: req)
+            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            guard code == 200 || code == 206 else {
+                try? FileManager.default.removeItem(at: dest)
+                throw YTError(text: "Download failed: HTTP \(code) at \(offset / 1024) KB.")
+            }
+            try h.write(contentsOf: data)
+            offset += data.count
+            if let size = s.size { progress(min(1, Double(offset) / Double(size))) }
+            if data.count < chunk || code == 200 { break }                       // 200 means the server ignored Range and sent everything
+            if let size = s.size, offset >= size { break }
+            if offset > 80 << 20 { throw YTError(text: "Stream is too large.") }
+        }
+        guard offset > 10_000 else { try? FileManager.default.removeItem(at: dest); throw YTError(text: "Download was empty.") }
+        return dest
+    }
+}

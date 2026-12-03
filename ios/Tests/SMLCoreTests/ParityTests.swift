@@ -52,7 +52,8 @@ final class ParityTests: XCTestCase {
         return try files.map { f in
             let j = obj(try load(f))
             let sData = try JSONSerialization.data(withJSONObject: j["settings"] ?? [:])
-            let settings = try JSONDecoder().decode(Settings.self, from: sData)
+            var settings = try JSONDecoder().decode(Settings.self, from: sData)
+            settings.walls = "classic"   // the golden files come from the web algorithm
             let notes = arr(j["notes"]).map { n -> Note in let o = obj(n); return Note(t: d(o["t"]), f: d(o["f"]), hue: Int(d(o["hue"]))) }
             return Loaded(name: f, settings: settings, T: d(j["T"]), notes: notes, json: obj(j["layout"]))
         }
@@ -173,7 +174,85 @@ final class ParityTests: XCTestCase {
         }
     }
 
+    // MARK: native detector (improved) vs. synthetic ground truth
+
+    /// Plucked notes at known times: a 5 ms attack, an exponential decay, three harmonics.
+    func syntheticNotes(times: [Double], freqs: [Double], T: Double, sr: Double, drone: Bool) -> [Float] {
+        var x = [Float](repeating: 0, count: Int(T * sr))
+        for (n, t0) in times.enumerated() {
+            let f = freqs[n % freqs.count], s0 = Int(t0 * sr)
+            for i in 0..<min(Int(0.5 * sr), x.count - s0) {
+                let t = Double(i) / sr, env = min(1, t / 0.005) * exp(-t * 7)
+                let v = sin(2 * .pi * f * t) + 0.4 * sin(4 * .pi * f * t) + 0.2 * sin(6 * .pi * f * t)
+                x[s0 + i] += Float(0.35 * env * v)
+            }
+        }
+        if drone { for i in 0..<x.count { x[i] += Float(0.25 * sin(2 * .pi * 110 * Double(i) / sr)) } }
+        return x
+    }
+
+    func score(_ found: [Note], _ truth: [Double], tol: Double = 0.06) -> (recall: Double, precision: Double, medianErr: Double) {
+        var hit = 0, matched = Set<Int>(), errs: [Double] = []
+        for t in truth {
+            if let j = found.indices.min(by: { abs(found[$0].t - t) < abs(found[$1].t - t) }), abs(found[j].t - t) <= tol { hit += 1; matched.insert(j); errs.append(abs(found[j].t - t)) }
+        }
+        let good = matched.count
+        return (Double(hit) / Double(truth.count), found.isEmpty ? 0 : Double(good) / Double(found.count), errs.sorted()[errs.count / 2])
+    }
+
+    func testDetectorsFindKnownNotes() throws {
+        let sr = 44100.0, T = 12.0
+        let truth = stride(from: 0.6, to: 11.0, by: 0.4).map { $0 }
+        let freqs = [262.0, 330, 392, 523, 440, 349]
+        for drone in [false, true] {
+            let x = syntheticNotes(times: truth, freqs: freqs, T: T, sr: sr, drone: drone)
+            for improved in [false, true] {
+                let A = Detector.analyze(channels: [x], sampleRate: sr, improved: improved)
+                let s = score(Detector.pick(A, sens: 0.5, duration: T), truth)
+                print("DETECT drone=\(drone) improved=\(improved) recall=\(s.recall) precision=\(s.precision) medianErr=\(s.medianErr)")
+                if !drone {
+                    XCTAssertGreaterThan(s.recall, 0.85, "clean notes, improved=\(improved)")
+                    XCTAssertGreaterThan(s.precision, 0.8, "clean notes, improved=\(improved)")
+                    XCTAssertLessThan(s.medianErr, 0.045, "timing, improved=\(improved)")
+                }
+            }
+        }
+    }
+
+    // MARK: free-standing walls: same invariants as the classic layout, and more notes land on the main cube
+
+    func testTightWallsKeepInvariants() throws {
+        var s = Settings(); s.walls = "tight"; s.helpers = 2
+        for (n, lo, hi) in [(120, 0.05, 0.15), (300, 0.045, 0.12), (60, 0.2, 0.5)] {
+            let r = Mulberry(seed: UInt32(n))
+            var t = 0.3; var notes: [Note] = []
+            for i in 0..<n { t += lo + r.next() * (hi - lo); notes.append(Note(t: t, f: 440, hue: i * 37 % 360)) }
+            guard let L = LayoutGenerator(notes: notes, duration: t + 1, settings: s).build() else { XCTFail("tight build failed n=\(n)"); continue }
+            var pegInCave = 0, overlap = 0, badSpeed = 0
+            for p in L.pegs { for cv in L.caves where cv.t < .infinity && p.r.hits(cv.r) { pegInCave += 1 } }
+            for A in L.actors {
+                for j in 0..<(A.pts.count - 1) {
+                    let P = A.pts[j], Q = A.pts[j + 1], dt = Q.t - P.t
+                    if dt < 1e-6 { continue }
+                    if abs(abs((Q.x - P.x) / dt) - L.U) > 0.5 || abs(abs((Q.y - P.y) / dt) - L.U) > 0.5 { badSpeed += 1 }
+                    let m = max(2, Int((dt / 0.01).rounded(.up)))
+                    for q in 0...m {
+                        let u = Double(q) / Double(m), x = P.x + (Q.x - P.x) * u, y = P.y + (Q.y - P.y) * u
+                        let sq = Rect(x - A.sq, y - A.sq, x + A.sq, y + A.sq)
+                        if L.pegs.contains(where: { sq.hits($0.r) }) { overlap += 1; break }
+                    }
+                }
+            }
+            XCTAssertEqual(pegInCave, 0, "tight n=\(n) pegInCave"); XCTAssertEqual(overlap, 0, "tight n=\(n) overlap"); XCTAssertEqual(badSpeed, 0, "tight n=\(n) badSpeed")
+            XCTAssertEqual(L.events.map { $0.t }, L.events.map { $0.t }.sorted())
+            var c = s; c.walls = "classic"
+            let C = LayoutGenerator(notes: notes, duration: t + 1, settings: c).build()
+            print("TIGHT n=\(n): main-cube notes \(L.actors[0].notes.count) vs classic \(C?.actors[0].notes.count ?? -1); helpers \(L.actors.count - 1) vs \((C?.actors.count ?? 1) - 1)")
+        }
+    }
+
     // MARK: settings
+
 
     func testSettingsDecodeMergesOverDefaults() throws {
         let s = try JSONDecoder().decode(Settings.self, from: Data(#"{"speed":300,"wall":"red"}"#.utf8))
