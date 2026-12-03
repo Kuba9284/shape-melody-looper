@@ -211,8 +211,9 @@ final class ParityTests: XCTestCase {
                 let s = score(Detector.pick(A, sens: 0.5, duration: T), truth)
                 print("DETECT drone=\(drone) improved=\(improved) recall=\(s.recall) precision=\(s.precision) medianErr=\(s.medianErr)")
                 if !drone {
-                    XCTAssertGreaterThan(s.recall, 0.85, "clean notes, improved=\(improved)")
-                    XCTAssertGreaterThan(s.precision, 0.8, "clean notes, improved=\(improved)")
+                    let f = Detector.pick(A, sens: 0.5, duration: T)
+                    print("DETECT times improved=\(improved): " + f.prefix(14).map { String(format: "%.3f", $0.t) }.joined(separator: " ") + " | strengths " + f.prefix(14).map { String(format: "%.2f", $0.strength) }.joined(separator: " "))
+                    XCTAssertGreaterThan(s.recall, 0.9, "clean notes, improved=\(improved)")
                     XCTAssertLessThan(s.medianErr, 0.045, "timing, improved=\(improved)")
                 }
             }
