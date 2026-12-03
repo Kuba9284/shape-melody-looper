@@ -189,14 +189,13 @@ final class GameModel: ObservableObject {
             var file: URL?
             defer { if let file { try? FileManager.default.removeItem(at: file) } }
             do {
-                let s = try await YouTube.resolve(v.id)
-                if s.seconds > 720 { throw AudioError.tooLong }
                 setBusy("Downloading…", 0)
-                let f = try await YouTube.download(s) { p in Task { @MainActor in self.busyProgress = p * 100 } }
-                file = f
+                let r = try await YouTube.audioFile(v.id) { p in Task { @MainActor in self.busyProgress = p * 100 } }
+                file = r.file
+                let f = r.file
                 setBusy("Reading audio…")
                 let d = try await Task.detached(priority: .userInitiated) { try AudioEngine.decode(f) }.value
-                try await use(d, name: v.title.isEmpty ? s.title : v.title)
+                try await use(d, name: v.title.isEmpty ? r.title : v.title)
             } catch {
                 setBusy(nil)
                 toast(message(for: error, fallback: "Couldn’t play that video."), seconds: 9)

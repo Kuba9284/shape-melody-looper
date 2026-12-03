@@ -13,7 +13,7 @@ struct YTVideo: Identifiable, Hashable {
     var thumbnail: URL { URL(string: "https://i.ytimg.com/vi/\(id)/mqdefault.jpg")! }
 }
 
-struct YTError: Error { let text: String }
+struct YTError: Error { let text: String; var fatal = false }
 
 enum YouTube {
     private struct Client {
@@ -108,34 +108,40 @@ enum YouTube {
 
     struct Stream { let url: URL; let size: Int?; let ua: String; let title: String; let seconds: Int }
 
-    /// Asks the player endpoint, with each client in turn, for an audio-only MP4 (AAC) stream with a plain URL.
-    static func resolve(_ id: String) async throws -> Stream {
+    /// Asks the player endpoint, as one client, for an audio-only MP4 (AAC) stream with a plain URL.
+    private static func resolve(_ id: String, client: Client) async throws -> Stream {
+        let j = try await post("player", client: client, body: ["videoId": id, "contentCheckOk": true, "racyCheckOk": true])
+        let ps = j["playabilityStatus"] as? [String: Any]
+        if let st = ps?["status"] as? String, st != "OK" { throw YTError(text: "\(client.name): \(st) \((ps?["reason"] as? String) ?? "")") }
+        let vd = j["videoDetails"] as? [String: Any]
+        let secs = Int((vd?["lengthSeconds"] as? String) ?? "") ?? 0
+        let title = (vd?["title"] as? String) ?? "YouTube"
+        let sd = j["streamingData"] as? [String: Any]
+        let formats = ((sd?["adaptiveFormats"] as? [[String: Any]]) ?? []) + ((sd?["formats"] as? [[String: Any]]) ?? [])
+        // audio/mp4 decodes with AVFoundation; webm/opus does not. Prefer audio-only, ~128 kbps.
+        let audio = formats.filter { (($0["mimeType"] as? String) ?? "").hasPrefix("audio/mp4") && $0["url"] is String }
+            .sorted { abs(($0["bitrate"] as? Int ?? 0) - 130_000) < abs(($1["bitrate"] as? Int ?? 0) - 130_000) }
+        if let f = audio.first, let s = f["url"] as? String, let u = URL(string: s) {
+            return Stream(url: u, size: Int((f["contentLength"] as? String) ?? ""), ua: client.ua, title: title, seconds: secs)
+        }
+        throw YTError(text: "\(client.name): no audio stream with a plain URL")
+    }
+
+    /// Tries each client in turn, resolving AND downloading, because a stream URL can look fine and still be refused when fetched.
+    /// Likely cause of "403 after the first ~1 MB / only tiny videos work": YouTube wants a "PO token" on stream URLs from some clients
+    /// (iOS) for anything past the first megabyte. The Android VR client is asked first because it is the one that has not needed one.
+    static func audioFile(_ id: String, progress: @escaping @Sendable (Double) -> Void) async throws -> (file: URL, title: String, seconds: Int) {
         var problems: [String] = []
-        for client in [ios, androidVR] {
+        for client in [androidVR, ios] {
             do {
-                let j = try await post("player", client: client, body: ["videoId": id, "contentCheckOk": true, "racyCheckOk": true])
-                let ps = j["playabilityStatus"] as? [String: Any]
-                if let st = ps?["status"] as? String, st != "OK" {
-                    problems.append("\(client.name): \(st) \((ps?["reason"] as? String) ?? "")"); continue
-                }
-                let vd = j["videoDetails"] as? [String: Any]
-                let secs = Int((vd?["lengthSeconds"] as? String) ?? "") ?? 0
-                let title = (vd?["title"] as? String) ?? "YouTube"
-                let sd = j["streamingData"] as? [String: Any]
-                let formats = ((sd?["adaptiveFormats"] as? [[String: Any]]) ?? []) + ((sd?["formats"] as? [[String: Any]]) ?? [])
-                // audio/mp4 decodes with AVFoundation; webm/opus does not. Prefer audio-only, ~128 kbps.
-                let audio = formats.filter { (($0["mimeType"] as? String) ?? "").hasPrefix("audio/mp4") && $0["url"] is String }
-                    .sorted { abs(($0["bitrate"] as? Int ?? 0) - 130_000) < abs(($1["bitrate"] as? Int ?? 0) - 130_000) }
-                if let f = audio.first, let s = f["url"] as? String, let u = URL(string: s) {
-                    return Stream(url: u, size: Int((f["contentLength"] as? String) ?? ""), ua: client.ua, title: title, seconds: secs)
-                }
-                // last resort: a muxed mp4 (video + audio); AVAudioFile can still read its audio track
-                if let f = formats.first(where: { (($0["mimeType"] as? String) ?? "").hasPrefix("video/mp4") && $0["url"] is String && $0["audioQuality"] != nil }),
-                   let s = f["url"] as? String, let u = URL(string: s) {
-                    return Stream(url: u, size: Int((f["contentLength"] as? String) ?? ""), ua: client.ua, title: title, seconds: secs)
-                }
-                problems.append("\(client.name): no audio stream with a plain URL (needs a token)")
-            } catch let e as YTError { problems.append(e.text) } catch { problems.append("\(client.name): \(error.localizedDescription)") }
+                let s = try await resolve(id, client: client)
+                if s.seconds > 720 { var e = YTError(text: "That video is longer than 12 minutes."); e.fatal = true; throw e }
+                let f = try await download(s, progress: progress)
+                return (f, s.title, s.seconds)
+            } catch let e as YTError {
+                if e.fatal { throw e }
+                problems.append(e.text.hasPrefix(client.name) ? e.text : "\(client.name): \(e.text)")
+            } catch { problems.append("\(client.name): \(error.localizedDescription)") }
         }
         throw YTError(text: "Couldn’t get the audio. " + problems.joined(separator: " | "))
     }
