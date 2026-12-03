@@ -138,7 +138,7 @@ enum YouTube {
 
     // MARK: stream lookup
 
-    struct Stream { let url: URL; let size: Int?; let ua: String; let title: String; let seconds: Int }
+    struct Stream { let url: URL?; let hls: URL?; let size: Int?; let ua: String; let title: String; let seconds: Int }
 
     /// Asks the player endpoint, as one client, for an audio-only MP4 (AAC) stream with a plain URL.
     private static func resolve(_ id: String, client: Client, auth: Auth?) async throws -> Stream {
@@ -153,10 +153,12 @@ enum YouTube {
         // audio/mp4 decodes with AVFoundation; webm/opus does not. Prefer audio-only, ~128 kbps.
         let audio = formats.filter { (($0["mimeType"] as? String) ?? "").hasPrefix("audio/mp4") && $0["url"] is String }
             .sorted { abs(($0["bitrate"] as? Int ?? 0) - 130_000) < abs(($1["bitrate"] as? Int ?? 0) - 130_000) }
+        let hls = (sd?["hlsManifestUrl"] as? String).flatMap { URL(string: $0) }
         if let f = audio.first, let s = f["url"] as? String, let u = URL(string: s) {
-            return Stream(url: u, size: Int((f["contentLength"] as? String) ?? ""), ua: client.ua, title: title, seconds: secs)
+            return Stream(url: u, hls: hls, size: Int((f["contentLength"] as? String) ?? ""), ua: client.ua, title: title, seconds: secs)
         }
-        throw YTError(text: "\(client.name): no audio stream with a plain URL")
+        if hls != nil { return Stream(url: nil, hls: hls, size: nil, ua: client.ua, title: title, seconds: secs) }
+        throw YTError(text: "\(client.name): no audio stream with a plain URL and no HLS manifest")
     }
 
     /// Tries each client in turn, resolving AND downloading, because a stream URL can look fine and still be refused when fetched.
@@ -170,8 +172,16 @@ enum YouTube {
             do {
                 let s = try await resolve(id, client: client, auth: client.name == "TVHTML5" || client.name == "WEB" ? auth : nil)
                 if s.seconds > 720 { var e = YTError(text: "That video is longer than 12 minutes."); e.fatal = true; throw e }
-                let f = try await download(s, progress: progress)
-                return (f, s.title, s.seconds)
+                var problem = ""
+                if s.url != nil {
+                    do { return (try await download(s, progress: progress), s.title, s.seconds) }
+                    catch let e as YTError { problem = e.text }
+                }
+                if let hls = s.hls {                                            // the HTTPS link is refused: try the HLS manifest
+                    do { return (try await YouTubeHLS.download(manifest: hls, ua: s.ua, progress: progress), s.title, s.seconds) }
+                    catch let e as YTError { problem += (problem.isEmpty ? "" : " / ") + e.text }
+                }
+                throw YTError(text: problem.isEmpty ? "no usable stream" : problem)
             } catch let e as YTError {
                 if e.fatal { throw e }
                 problems.append(e.text.hasPrefix(client.name) ? e.text : "\(client.name): \(e.text)")
@@ -187,15 +197,16 @@ enum YouTube {
     /// then the header.
     private static func fetch(_ s: Stream, from a: Int, to b: Int) async throws -> (Data, Int) {
         var lastCode = 0
+        guard let streamURL = s.url else { throw YTError(text: "no HTTPS stream") }
         for useParam in [true, false] {
             var req: URLRequest
-            if useParam, var c = URLComponents(url: s.url, resolvingAgainstBaseURL: false) {
+            if useParam, var c = URLComponents(url: streamURL, resolvingAgainstBaseURL: false) {
                 var q = (c.queryItems ?? []).filter { $0.name != "range" }
                 q.append(URLQueryItem(name: "range", value: "\(a)-\(b)"))
                 c.queryItems = q
-                req = URLRequest(url: c.url ?? s.url)
+                req = URLRequest(url: c.url ?? streamURL)
             } else {
-                req = URLRequest(url: s.url)
+                req = URLRequest(url: streamURL)
                 req.setValue("bytes=\(a)-\(b)", forHTTPHeaderField: "Range")
             }
             req.setValue(s.ua, forHTTPHeaderField: "User-Agent")
