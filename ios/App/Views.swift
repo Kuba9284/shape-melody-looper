@@ -235,15 +235,15 @@ struct YouTubeSheet: View {
     @State private var query = ""
     @State private var results: [YTVideo] = []
     @State private var loading = false
-    @State private var error: String?
+    @State private var errorText: String?
 
     var body: some View {
         NavigationStack {
             List {
-                if let error {
-                    Section { Text(error).font(.footnote).foregroundStyle(.red) }.listRowBackground(Color.white.opacity(0.07))
+                if let errorText {
+                    Section { Text(errorText).font(.footnote).foregroundStyle(.red) }.listRowBackground(Color.white.opacity(0.07))
                 }
-                if results.isEmpty && !loading && error == nil {
+                if results.isEmpty && !loading && errorText == nil {
                     Section {
                         Text("Search for a song, or paste a YouTube link, then tap Search.")
                         Text("Experimental: this talks to YouTube directly from your phone, without any helper server. It can stop working whenever YouTube changes something, and it is against YouTube’s terms. Only use it for videos you have the right to play.")
@@ -279,11 +279,11 @@ struct YouTubeSheet: View {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return }
         if let id = YouTube.videoID(from: q) { model.playYouTube(YTVideo(id: id, title: "", channel: "", length: "")); return }
-        loading = true; error = nil
+        loading = true; errorText = nil
         Task {
             do { results = try await YouTube.search(q) }
-            catch let e as YTError { results = []; error = e.text }
-            catch { results = []; error = "Search failed: \(error.localizedDescription)" }
+            catch let e as YTError { results = []; errorText = e.text }
+            catch { results = []; errorText = "Search failed: \(error.localizedDescription)" }
             loading = false
         }
     }
