@@ -142,31 +142,52 @@ enum YouTube {
 
     // MARK: download
 
-    /// Downloads in 1 MiB ranges (googlevideo throttles or rejects long single requests) into a temp .m4a file.
+    /// One byte range. googlevideo wants the range as a `range=a-b` URL parameter (what the official players and yt-dlp send); a `Range`
+    /// header is accepted for the first request but the next one was answered 403 (reported on a real phone). Try the parameter first,
+    /// then the header.
+    private static func fetch(_ s: Stream, from a: Int, to b: Int) async throws -> (Data, Int) {
+        var lastCode = 0
+        for useParam in [true, false] {
+            var req: URLRequest
+            if useParam, var c = URLComponents(url: s.url, resolvingAgainstBaseURL: false) {
+                var q = (c.queryItems ?? []).filter { $0.name != "range" }
+                q.append(URLQueryItem(name: "range", value: "\(a)-\(b)"))
+                c.queryItems = q
+                req = URLRequest(url: c.url ?? s.url)
+            } else {
+                req = URLRequest(url: s.url)
+                req.setValue("bytes=\(a)-\(b)", forHTTPHeaderField: "Range")
+            }
+            req.setValue(s.ua, forHTTPHeaderField: "User-Agent")
+            req.setValue("https://www.youtube.com", forHTTPHeaderField: "Origin")
+            req.setValue("https://www.youtube.com/", forHTTPHeaderField: "Referer")
+            let (data, resp) = try await session.data(for: req)
+            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            if code == 200 || code == 206 { return (data, code) }
+            lastCode = code
+        }
+        throw YTError(text: "Download failed: HTTP \(lastCode) at \(a / 1024) KB (tried the range as a URL parameter and as a header).")
+    }
+
+    /// Downloads in 10 MiB ranges (a normal song is one request) into a temp .m4a file.
     static func download(_ s: Stream, progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
         let dest = FileManager.default.temporaryDirectory.appendingPathComponent("yt-\(UUID().uuidString).m4a")
         FileManager.default.createFile(atPath: dest.path, contents: nil)
         let h = try FileHandle(forWritingTo: dest)
         defer { try? h.close() }
-        let chunk = 1 << 20
+        let chunk = 10 << 20
         var offset = 0
-        while true {
-            var req = URLRequest(url: s.url)
-            req.setValue(s.ua, forHTTPHeaderField: "User-Agent")
-            req.setValue("bytes=\(offset)-\(offset + chunk - 1)", forHTTPHeaderField: "Range")
-            let (data, resp) = try await session.data(for: req)
-            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
-            guard code == 200 || code == 206 else {
-                try? FileManager.default.removeItem(at: dest)
-                throw YTError(text: "Download failed: HTTP \(code) at \(offset / 1024) KB.")
+        do {
+            while true {
+                let (data, code) = try await fetch(s, from: offset, to: offset + chunk - 1)
+                try h.write(contentsOf: data)
+                offset += data.count
+                if let size = s.size { progress(min(1, Double(offset) / Double(size))) }
+                if data.count < chunk || code == 200 { break }                    // 200 means the server ignored the range and sent everything
+                if let size = s.size, offset >= size { break }
+                if offset > 80 << 20 { throw YTError(text: "Stream is too large.") }
             }
-            try h.write(contentsOf: data)
-            offset += data.count
-            if let size = s.size { progress(min(1, Double(offset) / Double(size))) }
-            if data.count < chunk || code == 200 { break }                       // 200 means the server ignored Range and sent everything
-            if let size = s.size, offset >= size { break }
-            if offset > 80 << 20 { throw YTError(text: "Stream is too large.") }
-        }
+        } catch { try? FileManager.default.removeItem(at: dest); throw error }
         guard offset > 10_000 else { try? FileManager.default.removeItem(at: dest); throw YTError(text: "Download was empty.") }
         return dest
     }
